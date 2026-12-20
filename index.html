@@ -1,0 +1,2063 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SL 도면 판독기 — 바이브 CADCraft · 연관관계 학습 · 3D 도면화</title>
+<style>
+  :root {
+    --bg: #eef2f7;
+    --panel: #ffffff;
+    --ink: #16202e;
+    --sub: #4f5d73;
+    --proposal-gray: #8892a4;
+    --proposal-gray-hover: #647084;
+    --border: #d5dde8;
+    --brand: #0f3d7a;
+    --brand-accent: #1d5bbf;
+    --brand-soft: #eaf1fb;
+    --ok: #0d8a5f;
+    --ok-soft: #e6f6f0;
+    --hold: #c92a2a;
+    --hold-soft: #fdecec;
+    --ask: #b45309;
+    --ask-soft: #fef3c7;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%; margin: 0;
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+    font-size: 9px; /* 70% 축소 스케일 유지 */
+    background: var(--bg); color: var(--ink);
+  }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ================= 최상단 헤더 ("SL 도면 판독기" + 3D 도면화 옵션 키) ================= */
+  .top-header {
+    background: linear-gradient(90deg, #0b2545 0%, #133b6e 100%);
+    color: #ffffff; padding: 6px 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    border-bottom: 2px solid #3b82f6; z-index: 50; flex-shrink: 0;
+  }
+  .brand-area { display: flex; align-items: center; gap: 9px; }
+  .brand-logo {
+    width: 27px; height: 27px; border-radius: 6px; background: #2563eb;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: 11px; color: #fff;
+  }
+  .brand-title-wrap h1 {
+    margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.03em;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .brand-badge {
+    font-size: 8px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+    background: rgba(255,255,255,0.16); color: #dbeafe;
+  }
+  .brand-sub { margin: 1px 0 0; font-size: 8.5px; color: #cbd5e1; }
+
+  .top-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .status-pill {
+    background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.4);
+    padding: 4px 8px; border-radius: 999px; font-size: 8.5px; font-weight: 700; color: #e2e8f0;
+  }
+  .status-pill strong { color: #60a5fa; }
+  .status-pill.rel strong { color: #34d399; }
+
+  .top-btn {
+    border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.1);
+    color: #fff; padding: 4.5px 9px; border-radius: 5px; font-size: 8.8px; font-weight: 700;
+    cursor: pointer; font-family: inherit; transition: all 0.14s;
+  }
+  .top-btn:hover { background: rgba(255,255,255,0.2); }
+  /* 3차원 도면화 옵션 키 */
+  .top-btn.opt-3d {
+    background: rgba(124, 58, 237, 0.28); border-color: #a78bfa; color: #ede9fe;
+  }
+  .top-btn.opt-3d.on {
+    background: #7c3aed; border-color: #ddd6fe; color: #fff;
+    box-shadow: 0 0 10px rgba(139, 92, 246, 0.65);
+  }
+  .top-btn.cad { background: #0d8a5f; border-color: #34d399; }
+
+  .banner {
+    display: none; padding: 4.5px 14px; font-size: 8.8px; font-weight: 600;
+    align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .banner.warn { display: flex; background: #fff7ed; color: #9a3412; border-color: #fed7aa; }
+  .banner.info { display: flex; background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
+
+  /* ================= 핵심: 좌측 1 : 우측 1 기본 비율 + 경계선 드래그 크기 조정 ================= */
+  .workbench {
+    flex: 1; display: grid;
+    grid-template-columns: var(--left-col, 1fr) 7px var(--right-col, 1fr);
+    min-height: 0; min-width: 0;
+  }
+  .left-screen, .right-screen {
+    min-width: 0; min-height: 0; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .left-screen { background: #dfe5ee; }
+  .right-screen { background: var(--panel); }
+
+  /* 드래그 가능한 좌·우 경계 분할선(Splitter) */
+  .pane-splitter {
+    background: #cbd5e1; cursor: col-resize; display: flex; align-items: center; justify-content: center;
+    user-select: none; transition: background 0.15s; z-index: 35; position: relative;
+  }
+  .pane-splitter:hover, .pane-splitter.dragging { background: #3b82f6; }
+  .splitter-grip {
+    font-size: 11px; font-weight: 900; color: #475569; line-height: 1; pointer-events: none;
+  }
+  .pane-splitter:hover .splitter-grip, .pane-splitter.dragging .splitter-grip { color: #ffffff; }
+
+  /* 맞춤 비율 선택 Pull-down 메뉴 */
+  .fit-pd-wrap { position: relative; }
+  .fit-pd-menu {
+    display: none; position: absolute; right: 0; top: calc(100% + 3px); min-width: 155px;
+    background: #ffffff; border: 1px solid #94a3b8; border-radius: 6px;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18); z-index: 65; padding: 3px;
+  }
+  .fit-pd-wrap.open .fit-pd-menu { display: block; }
+  .fit-pd-opt {
+    padding: 5px 8px; border-radius: 4px; cursor: pointer; font-size: 8.8px; font-weight: 700;
+    color: var(--ink); display: flex; justify-content: space-between; align-items: center;
+  }
+  .fit-pd-opt:hover { background: #eff6ff; color: var(--brand-accent); }
+  .fit-pd-opt.sep { border-top: 1px solid #e2e8f0; margin-top: 3px; padding-top: 6px; color: var(--brand); }
+
+  /* ================= 좌측 화면: Pull-down 도면선택 + 실측일치 줌 + 돋보기 + 3D 뷰 ================= */
+  .viewer-toolbar {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 5px 8px; display: flex; justify-content: space-between; align-items: center;
+    gap: 5px; flex-wrap: wrap; z-index: 30; flex-shrink: 0;
+  }
+  .left-sheet-controls { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 210px; }
+  .sheet-pd-wrap { position: relative; flex: 1; min-width: 160px; max-width: 340px; }
+  .sheet-pd-btn {
+    width: 100%; padding: 4.5px 8px; border: 1px solid #93c5fd; border-radius: 5px;
+    background: #f5f9ff; color: var(--ink); font-family: inherit; font-size: 9px; font-weight: 700;
+    cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 5px;
+  }
+  .sheet-pd-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-pd-menu {
+    display: none; position: absolute; left: 0; top: calc(100% + 3px); width: 370px; max-width: 48vw;
+    background: #fff; border: 1px solid #94a3b8; border-radius: 7px;
+    box-shadow: 0 10px 24px rgba(15,23,42,0.18); z-index: 60; max-height: 340px; overflow-y: auto; padding: 4px;
+  }
+  .sheet-pd-wrap.open .sheet-pd-menu { display: block; }
+  .sheet-pd-head {
+    padding: 4px 7px; font-size: 8px; font-weight: 700; color: var(--sub);
+    background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between;
+  }
+  .sheet-pd-item {
+    padding: 5.5px 7px; border-radius: 5px; cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    font-size: 8.8px; border-bottom: 1px solid #f1f5f9;
+  }
+  .sheet-pd-item:hover { background: #f1f5f9; }
+  .sheet-pd-item.active { background: #eff6ff; font-weight: 800; color: var(--brand); }
+  .sheet-pd-upload-row {
+    margin-top: 3px; padding: 6px 8px; border-radius: 5px; cursor: pointer;
+    background: #f8fafc; border: 1px dashed #94a3b8; text-align: center;
+    font-size: 8.8px; font-weight: 700; color: var(--brand-accent);
+  }
+
+  .v-tools { display: flex; gap: 3.5px; align-items: center; flex-wrap: wrap; }
+  .v-btn {
+    padding: 4px 7px; border: 1px solid var(--border); background: #fff;
+    border-radius: 5px; font-size: 8.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+    color: var(--ink); white-space: nowrap;
+  }
+  .v-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+  .v-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .v-btn.loupe-on { background: #0f766e; color: #fff; border-color: #0f766e; }
+  .v-btn.upload-mini { border-color: #93c5fd; color: var(--brand); background: #f0f6ff; }
+
+  .pill-mini { padding: 1.5px 5px; border-radius: 999px; font-size: 7.8px; font-weight: 700; white-space: nowrap; }
+  .pm-ask { background: var(--ask-soft); color: var(--ask); }
+  .pm-hold { background: var(--hold-soft); color: var(--hold); }
+  .pm-ok { background: var(--ok-soft); color: var(--ok); }
+
+  /* ===== 중요 수정: Flexbox 축소 버그 제거! block 스크롤 컨테이너 + 실측 px 폭 제어 ===== */
+  .canvas-stage {
+    flex: 1; overflow: auto; position: relative; padding: 8px;
+    display: block; /* flex-shrink로 100%에 갇히던 문제 완전 해결 */
+    min-height: 0;
+  }
+  .canvas-stage.panning { cursor: grab; }
+  .canvas-stage.panning:active { cursor: grabbing; }
+  .canvas-stage.dragover { outline: 3px dashed #2563eb; outline-offset: -6px; background: #dbeafe; }
+
+  .drawing-wrap {
+    position: relative; background: #fff; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
+    border: 1px solid #cbd5e1; user-select: none;
+    max-width: none !important; /* 115%, 200%, 300% 실제 픽셀 크기 그대로 확장 */
+    margin: 0 auto;
+  }
+  .drawing-wrap img.sheet-img {
+    display: block; width: 100%; max-width: none !important; height: auto; pointer-events: none;
+  }
+
+  /* 실시간 패치 오버레이 (우측 입력 즉시 좌측 도면에 수정값·선종·구름마크 표시) */
+  #livePatchSvg {
+    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 14;
+  }
+  @keyframes flashPulse {
+    0% { transform: scale(1.18); opacity: 1; }
+    100% { transform: scale(1.0); opacity: 1; }
+  }
+  .patch-callout {
+    position: absolute; z-index: 15; pointer-events: none;
+    padding: 2px 5px; border-radius: 4px; font-size: 8.5px; font-weight: 800;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.22); white-space: nowrap;
+    animation: flashPulse 0.35s ease-out;
+  }
+  .patch-callout.ok { background: #0d8a5f; color: #fff; border: 1px solid #a7f3d0; }
+  .patch-callout.hold { background: #c92a2a; color: #fff; border: 1px solid #fecaca; }
+
+  .marker-pin {
+    position: absolute; border: 1.5px solid #d97706; background: rgba(245, 158, 11, 0.10);
+    cursor: pointer; border-radius: 3px; z-index: 11;
+  }
+  .marker-pin.st-OK { border-color: var(--ok); background: rgba(13, 138, 95, 0.11); }
+  .marker-pin.st-HOLD { border-color: var(--hold); border-style: dashed; background: rgba(201, 42, 42, 0.13); }
+  .marker-pin.selected { box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.45); z-index: 16; }
+  .marker-tag {
+    position: absolute; top: -15px; left: -1px; padding: 1px 4px; border-radius: 3px;
+    font-size: 7.8px; font-weight: 800; color: #fff; background: #d97706; white-space: nowrap;
+  }
+  .marker-pin.st-OK .marker-tag { background: var(--ok); }
+  .marker-pin.st-HOLD .marker-tag { background: var(--hold); }
+  #dragBox {
+    display: none; position: absolute; border: 1.5px dashed #2563eb;
+    background: rgba(37, 99, 235, 0.14); pointer-events: none; z-index: 20;
+  }
+
+  /* ===== 좌측 화면 돋보기(Magnifier Loupe) 렌즈 ===== */
+  #loupeLens {
+    display: none; position: fixed; width: 210px; height: 210px; border-radius: 50%;
+    border: 3px solid #0f766e; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.35), inset 0 0 0 1px #fff;
+    background: #fff; pointer-events: none; z-index: 95; overflow: hidden;
+  }
+  #loupeCanvas { display: block; width: 210px; height: 210px; }
+  .loupe-badge {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.78); color: #fff; font-size: 8px; font-weight: 800;
+    padding: 1.5px 6px; border-radius: 999px;
+  }
+
+  /* ===== 3차원 도면화 뷰포트 (옵션 키 ON 시 좌측 상단/전체 입체 표시) ===== */
+  #stage3DWrap {
+    display: none; flex: 1; position: relative; background: #0f172a; min-height: 0;
+  }
+  #stage3DWrap.active { display: flex; flex-direction: column; }
+  .bar-3d {
+    padding: 5px 10px; background: #1e293b; color: #e2e8f0; font-size: 8.5px;
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  #canvas3D { flex: 1; width: 100%; height: 100%; display: block; cursor: grab; }
+  #canvas3D:active { cursor: grabbing; }
+
+  /* 접이식 하단 수정·확인 이유 기록 대장 */
+  .log-drawer {
+    height: 25px; background: var(--panel); border-top: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; flex-shrink: 0; transition: height 0.15s;
+  }
+  .log-drawer.expanded { height: 130px; }
+  .log-head {
+    height: 25px; padding: 0 10px; background: #f8fafc; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 8.8px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+  }
+  .log-table-wrap { flex: 1; overflow-y: auto; display: none; }
+  .log-drawer.expanded .log-table-wrap { display: block; }
+  table.audit-tbl { width: 100%; border-collapse: collapse; font-size: 8.3px; }
+  table.audit-tbl th {
+    position: sticky; top: 0; background: #f1f5f9; color: var(--sub);
+    text-align: left; padding: 4px 7px; border-bottom: 1px solid var(--border);
+  }
+  table.audit-tbl td { padding: 4px 7px; border-bottom: 1px solid #eef2f7; }
+
+  /* ================= 우측 화면 (50% 1:1 비율): 검수입력 + 바이브 CADCraft + 연관관계 ================= */
+  .right-nav {
+    display: flex; background: #f1f5f9; border-bottom: 1px solid var(--border);
+    padding: 5px 8px 0; gap: 4px; flex-shrink: 0;
+  }
+  .r-nav-btn {
+    padding: 6px 10px; border: 1px solid var(--border); border-bottom: none;
+    border-radius: 6px 6px 0 0; background: #e2e8f0; color: var(--sub);
+    font-size: 9px; font-weight: 800; cursor: pointer; font-family: inherit;
+  }
+  .r-nav-btn.active { background: #fff; color: var(--brand); }
+
+  .r-tab-body { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  .r-tab-body.active { display: flex; }
+
+  .filter-bar {
+    padding: 6px 10px; border-bottom: 1px solid var(--border); background: #fff;
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0;
+  }
+  .filter-tabs { display: flex; gap: 4px; flex: 1; }
+  .f-tab {
+    padding: 3.5px 7px; font-size: 8.5px; font-weight: 700; border: 1px solid var(--border);
+    border-radius: 5px; background: #fff; cursor: pointer; font-family: inherit;
+  }
+  .f-tab.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+  .q-scroll { flex: 1; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .q-card {
+    border: 1px solid var(--border); border-radius: 7px; background: #fff;
+    padding: 9px 10px; box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  }
+  .q-card.selected { border: 1.5px solid var(--brand-accent); background: #fcfdff; }
+  .qc-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+  .qc-title { font-size: 9.5px; font-weight: 800; line-height: 1.35; }
+  .qc-reason { font-size: 8.5px; color: var(--sub); margin: 3px 0 6px; line-height: 1.4; }
+  .crop-preview-row { display: flex; gap: 6px; margin-bottom: 6px; }
+  .crop-thumb {
+    flex: 1; border: 1px solid var(--border); border-radius: 5px; padding: 3px;
+    background: #f8fafc; text-align: center;
+  }
+  .crop-thumb small { display: block; font-size: 7.8px; color: var(--sub); margin-bottom: 2px; }
+  .crop-thumb img { max-width: 100%; max-height: 82px; object-fit: contain; cursor: zoom-in; }
+
+  .field-label {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 8.3px; font-weight: 700; color: #334155; margin: 5px 0 3px;
+  }
+  .gray-hint-tag { font-size: 7.8px; font-weight: 600; color: var(--proposal-gray); }
+
+  /* 회색 글자 수정제안 Pull-down */
+  .pulldown-wrap { position: relative; }
+  .pulldown-trigger {
+    width: 100%; padding: 5.5px 8px; border: 1px solid #cbd5e1; border-radius: 5px;
+    background: #fcfdff; text-align: left; cursor: pointer; font-family: inherit;
+    font-size: 9px; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    color: var(--proposal-gray);
+  }
+  .pulldown-trigger .pt-text { color: var(--proposal-gray); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pulldown-caret { color: var(--proposal-gray); font-size: 8px; flex-shrink: 0; }
+  .pulldown-menu {
+    display: none; position: absolute; left: 0; right: 0; top: calc(100% + 2px);
+    background: #fff; border: 1px solid #94a3b8; border-radius: 6px;
+    box-shadow: 0 8px 18px rgba(15,23,42,0.15); z-index: 40; max-height: 185px; overflow-y: auto; padding: 3px;
+  }
+  .pulldown-wrap.open .pulldown-menu { display: block; }
+  .pulldown-option {
+    padding: 5px 7px; border-radius: 4px; cursor: pointer; font-size: 8.8px;
+    color: var(--proposal-gray); line-height: 1.35; display: flex; justify-content: space-between; gap: 6px;
+  }
+  .pulldown-option:hover { background: #f1f5f9; color: var(--proposal-gray-hover); }
+  .pulldown-option.selected-opt { background: #eff6ff; }
+  .opt-tag { font-size: 7.5px; padding: 1px 4px; border-radius: 3px; background: #f1f5f9; color: var(--proposal-gray); flex-shrink: 0; }
+
+  .direct-val-row { margin-top: 4px; display: flex; gap: 4px; }
+  .direct-input {
+    flex: 1; padding: 5px 7px; border: 1px solid var(--border); border-radius: 5px;
+    font-size: 9px; font-family: inherit;
+  }
+  .direct-input::placeholder, .reason-box::placeholder { color: var(--proposal-gray); }
+  .reason-box {
+    width: 100%; padding: 5px 7px; border: 1px solid var(--border); border-radius: 5px;
+    font-size: 8.8px; font-family: inherit; resize: vertical; min-height: 34px;
+  }
+  .reason-box.need-reason { border-color: var(--hold); background: #fff8f8; }
+  .reason-chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+  .r-chip {
+    padding: 2px 6px; font-size: 7.8px; border: 1px solid #e2e8f0; border-radius: 999px;
+    background: #f8fafc; color: var(--proposal-gray); cursor: pointer; font-family: inherit;
+  }
+  .r-chip:hover { border-color: #cbd5e1; color: var(--sub); background: #f1f5f9; }
+
+  .card-actions { display: flex; gap: 5px; margin-top: 6px; }
+  .btn-save-ok {
+    flex: 1.5; padding: 5.5px 7px; border: none; border-radius: 5px;
+    background: var(--brand-accent); color: #fff; font-weight: 700; font-size: 8.8px; cursor: pointer; font-family: inherit;
+  }
+  .btn-save-ok:hover { background: #16499c; }
+  .btn-save-hold {
+    flex: 1; padding: 5.5px 7px; border: 1px solid #fca5a5; border-radius: 5px;
+    background: #fef2f2; color: var(--hold); font-weight: 700; font-size: 8.5px; cursor: pointer; font-family: inherit;
+  }
+  .saved-summary {
+    margin-top: 5px; padding: 4px 7px; border-radius: 5px; font-size: 8.3px;
+    background: #f8fafc; border-left: 2.5px solid var(--ok); line-height: 1.35;
+  }
+  .saved-summary.is-hold { border-left-color: var(--hold); }
+
+  /* ===== 우측 탭 2: 바이브(Vibe) CADCraft 스튜디오 ===== */
+  .vibe-log {
+    flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 7px;
+    background: #f8fafc;
+  }
+  .vibe-msg {
+    padding: 7px 10px; border-radius: 7px; font-size: 9px; line-height: 1.45; max-width: 92%;
+  }
+  .vibe-msg.user { align-self: flex-end; background: var(--brand-accent); color: #fff; }
+  .vibe-msg.bot { align-self: flex-start; background: #fff; border: 1px solid var(--border); color: var(--ink); }
+  .vibe-presets {
+    padding: 6px 10px; background: #fff; border-top: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 4px;
+  }
+
+  /* 우측 하단 상시 고정: 바이브 CADCraft 즉시 명령바 (흰색 바탕 + 고대비 진한 글자) */
+  .vibe-dock {
+    padding: 7px 10px; background: #ffffff; color: #0f172a;
+    border-top: 2px solid #cbd5e1; box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.05);
+    display: flex; gap: 6px; align-items: center; flex-shrink: 0;
+  }
+  .vibe-dock-label {
+    font-weight: 800; color: #0f3d7a; white-space: nowrap; font-size: 9.2px;
+  }
+  .vibe-dock input {
+    flex: 1; padding: 6px 9px; border-radius: 5px; border: 1.5px solid #94a3b8;
+    background: #ffffff; color: #111827; font-weight: 600; font-size: 9px; font-family: inherit;
+  }
+  .vibe-dock input:focus { outline: none; border-color: #1d5bbf; box-shadow: 0 0 0 2px rgba(29, 91, 191, 0.16); }
+  .vibe-dock input::placeholder { color: #64748b; font-weight: 500; }
+  .vibe-send-btn {
+    padding: 6px 12px; border: none; border-radius: 5px; background: #1d5bbf;
+    color: #ffffff; font-weight: 800; font-size: 9px; cursor: pointer; font-family: inherit; white-space: nowrap;
+  }
+  .vibe-send-btn:hover { background: #154596; }
+
+  /* ===== 우측 탭 3: 도면 연관 관계 상시 학습 현황 ===== */
+  .rel-wrap { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .rel-card {
+    border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; background: #fff;
+  }
+  .rel-card h4 { margin: 0 0 4px; font-size: 9.5px; display: flex; justify-content: space-between; }
+  .rel-meta { font-size: 8.5px; color: var(--sub); line-height: 1.45; }
+
+  #imgModal {
+    display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.82);
+    z-index: 100; align-items: center; justify-content: center;
+  }
+  #imgModal img { max-width: 94vw; max-height: 92vh; background: #fff; padding: 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+
+<!-- ================= 최상단 헤더 ("SL 도면 판독기" + 연관학습 + 3D 도면화 옵션 키) ================= -->
+<header class="top-header">
+  <div class="brand-area">
+    <div class="brand-logo">SL</div>
+    <div class="brand-title-wrap">
+      <h1>
+        SL 도면 판독기
+        <span class="brand-badge">Vibe CADCraft · 1:1 검수 · 3D</span>
+      </h1>
+      <p class="brand-sub">스캔 PDF(≤20매) 대화형 수정 즉시 반영 · 바이브 CADCraft 제어 · 도면 간 연관관계 상시 학습</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <div class="status-pill" id="quotaPill">도면: <strong>0 / 20 매</strong></div>
+    <div class="status-pill rel" title="도면 간 단면·종단·쉬스·수량 연관관계 상시 학습 누적 건수">🔗 연관관계 학습: <strong id="relCountTxt">14건</strong></div>
+
+    <!-- 핵심 요구사항: 필요시 3차원 도면화할 수 있는 옵션 키 -->
+    <button class="top-btn opt-3d" id="btn3DOptionKey" onclick="toggle3DOptionKey()" title="학습된 도면 간 연관관계(단면 테이퍼·횡단 편경사·쉬스 3차원 좌표)를 바탕으로 3D 도면화 뷰 및 3D DXF를 활성화합니다 (단축키 Alt+3)">
+      🧊 3D 도면화 옵션: OFF
+    </button>
+
+    <input id="pdfInput" type="file" accept=".pdf,application/pdf" multiple style="display:none" onchange="handlePdfFiles(this.files)">
+    <button class="top-btn" onclick="loadHojeongSample()">📐 표준 PSC 예제</button>
+    <button class="top-btn" onclick="exportAuditMarkdown()">📋 이력서(MD)</button>
+    <button class="top-btn" onclick="exportAuditCsv()">📊 CSV</button>
+    <button class="top-btn cad" onclick="syncToCadcraft('수동 전체 동기화')">⚡ CADCraft DWG·PDF 저장</button>
+  </div>
+</header>
+
+<div id="statusBanner" class="banner">
+  <span id="bannerText"></span>
+  <button class="v-btn" onclick="document.getElementById('statusBanner').className='banner'">닫기</button>
+</div>
+
+<!-- ================= 좌측 50% : 우측 50% 정확히 1:1 워크벤치 ================= -->
+<main class="workbench">
+
+  <!-- ========== 1. 좌측 화면 (50%): Pull-down 도면선택 + 실측일치 줌 + 돋보기 + 실시간 반영 도면 / 3D 뷰 ========== -->
+  <section class="left-screen">
+    <div class="viewer-toolbar">
+      <div class="left-sheet-controls">
+        <button class="v-btn upload-mini" onclick="document.getElementById('pdfInput').click()">📂 PDF 넣기(≤20매)</button>
+        <div class="sheet-pd-wrap" id="sheetPulldownWrap">
+          <button type="button" class="sheet-pd-btn" onclick="toggleSheetPulldown(event)">
+            <span class="sheet-pd-label" id="curSheetBtnLabel">도면 선택...</span>
+            <span style="font-size:8px;color:var(--sub);">▼</span>
+          </button>
+          <div class="sheet-pd-menu" id="sheetPulldownMenu"></div>
+        </div>
+        <button class="v-btn" onclick="stepSheet(-1)" title="이전 도면">◀</button>
+        <button class="v-btn" onclick="stepSheet(1)" title="다음 도면">▶</button>
+      </div>
+
+      <div class="v-tools">
+        <!-- 도면 표시 소스 전환 (CADCraft 실시간 렌더링 vs 원본+패치) -->
+        <button class="v-btn" id="btnViewMode" onclick="toggleLeftViewSource()" title="CADCraft 실시간 생성 도면과 원본 스캔+오버레이 화면을 전환합니다">화면: 원본+실시간패치</button>
+
+        <!-- 실측 픽셀 동기화 줌 + 클릭 선택형 맞춤 비율 Pull-down -->
+        <button class="v-btn" onclick="setZoom(zoomScale - 0.25)">-</button>
+        <span id="zoomLbl" style="font-size:8.8px;font-weight:800;min-width:34px;text-align:center;">100%</span>
+        <button class="v-btn" onclick="setZoom(zoomScale + 0.25)">+</button>
+        <div class="fit-pd-wrap" id="fitPulldownWrap">
+          <button type="button" class="v-btn" id="btnFitMenu" onclick="toggleFitPulldown(event)">맞춤 비율 ▼</button>
+          <div class="fit-pd-menu">
+            <div class="fit-pd-opt" onclick="selectFitPreset('WIDTH')"><span>가로 폭 맞춤</span><span>100%</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset('PAGE')"><span>화면 전체 맞춤</span><span>한눈에</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset(0.75)"><span>축소 보기</span><span>75%</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset(1.0)"><span>기본 비율</span><span>100%</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset(1.25)"><span>상세 확대</span><span>125%</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset(1.5)"><span>상세 확대</span><span>150%</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset(2.0)"><span>치수 확대</span><span>200%</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset(3.0)"><span>정밀 확대</span><span>300%</span></div>
+            <div class="fit-pd-opt" onclick="selectFitPreset(4.0)"><span>최대 확대</span><span>400%</span></div>
+            <div class="fit-pd-opt sep" onclick="resetPaneRatio1to1()"><span>좌:우 화면비 초기화</span><span>1 : 1</span></div>
+          </div>
+        </div>
+
+        <!-- 핵심 요구사항: 좌측 화면 돋보기(Magnifier) -->
+        <button class="v-btn" id="btnLoupe" onclick="toggleLoupe()" title="켜거나 Shift 키를 누른 채 도면 위에 마우스를 올리면 돋보기가 작동합니다">🔍 돋보기 OFF</button>
+        <button class="v-btn" id="btnLoupeMag" onclick="cycleLoupeFactor()" title="돋보기 배율 변경">3.0x</button>
+
+        <button class="v-btn" id="btnAddBox" onclick="toggleAddBoxMode()">➕ 영역추가</button>
+      </div>
+    </div>
+
+    <!-- 2D 도면 스테이지 (실측 px 줌 + 마우스 패닝 + 실시간 패치 오버레이) -->
+    <div class="canvas-stage" id="canvasStage">
+      <div class="drawing-wrap" id="drawingWrap">
+        <img id="sheetImg" class="sheet-img" alt="도면 화면">
+        <svg id="livePatchSvg" preserveAspectRatio="none"></svg>
+        <div id="liveCalloutsLayer"></div>
+        <div id="markersLayer"></div>
+        <div id="dragBox"></div>
+      </div>
+    </div>
+
+    <!-- 3D 도면화 스테이지 (상단 [🧊 3D 도면화 옵션: ON] 시 활성화) -->
+    <div id="stage3DWrap">
+      <div class="bar-3d">
+        <span><strong>🧊 연관관계 기반 3차원 통합 도면</strong> (마우스 드래그: 회전 | 휠: 확대/축소 | 우클릭 드래그: 이동)</span>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <button class="v-btn" onclick="set3DCamera(0.62, 0.38, 1.0)">등각(ISO)</button>
+          <button class="v-btn" onclick="set3DCamera(0, 0.05, 1.1)">종단면</button>
+          <button class="v-btn" onclick="set3DCamera(1.5708, 0.08, 1.25)">횡단면</button>
+          <button class="v-btn" onclick="toggle3DXray()" id="btnXray">투시(텐던 ①~⑥): ON</button>
+          <button class="v-btn upload-mini" onclick="export3DDxf()">💾 3D DXF/DWG 생성</button>
+        </div>
+      </div>
+      <canvas id="canvas3D"></canvas>
+    </div>
+
+    <!-- 접이식 하단 수정·확인 이유 기록 대장 -->
+    <div class="log-drawer" id="logDrawer">
+      <div class="log-head" onclick="toggleLogDrawer()">
+        <span>📋 수정 · 확인 이유 기록 대장 (<span id="auditCount">0</span>건) <span id="latestLogHint" style="font-weight:600;color:var(--sub);margin-left:6px;"></span></span>
+        <span id="drawerToggleTxt" style="color:var(--brand-accent);">▲ 펼치기</span>
+      </div>
+      <div class="log-table-wrap">
+        <table class="audit-tbl">
+          <thead>
+            <tr>
+              <th style="width:54px;">시각</th>
+              <th style="width:74px;">도면</th>
+              <th style="width:46px;">항목</th>
+              <th style="width:95px;">반영값</th>
+              <th>수정 / 확인 이유 기록</th>
+              <th style="width:48px;">상태</th>
+            </tr>
+          </thead>
+          <tbody id="auditTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 좌·우 경계선 드래그 분할기 (기본 1:1, 더블클릭 시 1:1 복원) ========== -->
+  <div class="pane-splitter" id="paneSplitter" title="좌우로 드래그하여 화면 비율 조정 (더블클릭: 1:1 초기화)">
+    <span class="splitter-grip">⋮</span>
+  </div>
+
+  <!-- ========== 2. 우측 화면 (기본 50% 1:1 비율): 검수입력 + 바이브 CADCraft + 연관관계 학습 ========== -->
+  <aside class="right-screen">
+    <nav class="right-nav">
+      <button class="r-nav-btn active" id="rTabBtn-review" onclick="switchRightTab('review')">📝 검수 · 수정 입력 (회색 풀다운)</button>
+      <button class="r-nav-btn" id="rTabBtn-vibe" onclick="switchRightTab('vibe')">💬 바이브 CADCraft 제어</button>
+      <button class="r-nav-btn" id="rTabBtn-rel" onclick="switchRightTab('rel')">🔗 도면 연관관계 학습 · 3D</button>
+    </nav>
+
+    <!-- 탭 1: Interactive 수정·확인 입력창 (저장 즉시 좌측 도면 자동 갱신!) -->
+    <div class="r-tab-body active" id="rTab-review">
+      <div class="filter-bar">
+        <div class="filter-tabs">
+          <button class="f-tab active" onclick="setFilter('ALL', this)">전체</button>
+          <button class="f-tab" onclick="setFilter('ASK', this)">미결 제안</button>
+          <button class="f-tab" onclick="setFilter('HOLD', this)">보류(HOLD)</button>
+          <button class="f-tab" onclick="setFilter('OK', this)">확정 완료</button>
+        </div>
+        <span style="font-size:8px;color:var(--proposal-gray);font-weight:700;">저장 즉시 좌측 도면 반영</span>
+      </div>
+      <div class="q-scroll" id="questionCards"></div>
+    </div>
+
+    <!-- 탭 2: 바이브(Vibe) CADCraft 대화형 도면 조작 스튜디오 -->
+    <div class="r-tab-body" id="rTab-vibe">
+      <div class="vibe-log" id="vibeLog">
+        <div class="vibe-msg bot">
+          <strong>바이브 CADCraft 스튜디오</strong>에 연결되었습니다.<br>
+          자연어로 치수·선종·표를 고치거나 새 CAD 객체(원·선·사각형·문자·구름마크)를 그리면 <strong>좌측 CADCraft 도면과 3D 모델이 즉시 갱신</strong>됩니다.
+        </div>
+      </div>
+      <div class="vibe-presets">
+        <button class="r-chip" onclick="runVibePreset('단면C-C 복부폭 540으로 변경')">단면C-C 복부폭 540 변경</button>
+        <button class="r-chip" onclick="runVibePreset('단면C-C 복부폭 550으로 변경')">단면C-C 복부폭 550 복원</button>
+        <button class="r-chip" onclick="runVibePreset('거푸집 단위 m2로 수정')">거푸집 단위 m² 정정</button>
+        <button class="r-chip" onclick="runVibePreset('종단면도 5000 경계선 실선으로 변경')">x=5000 경계선 실선</button>
+        <button class="r-chip" onclick="runVibePreset('바닥판 두께 260으로 변경')">바닥판 두께 260 변경</button>
+        <button class="r-chip" onclick="runVibePreset('구름마크 숨기기')">보류 구름마크 숨김</button>
+        <button class="r-chip" onclick="runVibePreset('구름마크 켜기')">보류 구름마크 표시</button>
+        <button class="r-chip" onclick="runVibePreset('문자 21025,26700 \'검수반영 초안\' 250')">표제 아래 주석 추가</button>
+        <button class="r-chip" onclick="runVibePreset('CADCraft 창 열어줘')">🖥 CADCraft 앱으로 열기</button>
+      </div>
+    </div>
+
+    <!-- 탭 3: 도면 연관 관계 상시 학습 및 3D 도면화 상태 -->
+    <div class="r-tab-body" id="rTab-rel">
+      <div class="rel-wrap">
+        <div class="rel-card" style="background:#f0f6ff;border-color:#93c5fd;">
+          <h4>
+            <span>🧊 3차원 도면화 및 연관 관계 상시 학습 엔진</span>
+            <button class="v-btn upload-mini" onclick="toggle3DOptionKey()">3D 뷰 토글</button>
+          </h4>
+          <div class="rel-meta">
+            도면(1) 일반도의 종·평·횡단·단면 A~F, 도면(2) 쉬스 3차원 좌표(x,y,z), 도면(3)·(4) 철근 배근·수량 관계를 수정 시마다 상시 학습·검산합니다.
+            <div style="margin-top:6px;display:flex;gap:5px;">
+              <button class="btn-save-ok" style="max-width:190px;" onclick="export3DDxf()">💾 3D DXF · DWG 도면 생성</button>
+            </div>
+          </div>
+        </div>
+        <div id="relationCardsBox"></div>
+      </div>
+    </div>
+
+    <!-- 어느 탭에서든 즉시 쓸 수 있는 하단 고정 바이브 CADCraft 입력 도크 (흰색 배경 + 진한 글자) -->
+    <div class="vibe-dock">
+      <span class="vibe-dock-label">💬 바이브 CADCraft</span>
+      <input id="vibeInput" placeholder="자연어/명령 입력 (예: 단면C-C 복부폭 540으로 변경, 거푸집 단위 m2로 수정, 원 추가 8000,15000 600)" onkeydown="if(event.key==='Enter') sendVibeCommand()">
+      <button class="vibe-send-btn" onclick="sendVibeCommand()">실행 ↵</button>
+    </div>
+  </aside>
+
+</main>
+
+<!-- 돋보기 렌즈 -->
+<div id="loupeLens">
+  <canvas id="loupeCanvas" width="210" height="210"></canvas>
+  <span class="loupe-badge" id="loupeBadge">돋보기 3.0x</span>
+</div>
+
+<div id="imgModal" onclick="this.style.display='none'"><img id="modalImg" alt="확대 보기"></div>
+
+<script>
+const MAX_SHEETS = 20;
+let sheets = [];
+let currentSheetId = null;
+let selectedItemId = null;
+let currentFilter = 'ALL';
+let zoomScale = 1.0;
+let addBoxMode = false;
+let leftViewMode = 'OVERLAY'; // 'OVERLAY' (원본+실시간패치) | 'CADCRAFT' (CADCraft 렌더링 도면)
+let latestCadPreviewUrl = null;
+let auditLogs = [];
+
+// 돋보기 상태
+let loupeEnabled = false;
+let loupeFactor = 3.0;
+let shiftHeld = false;
+
+// 3D 옵션 키 & 연관관계 상태
+let option3DOn = false;
+let xray3D = true;
+let bridge3DData = null;
+let relationMemory = null;
+let cam3D = { yaw: 0.62, pitch: 0.38, dist: 1.0, panX: 0, panY: 0 };
+
+const QUICK_REASONS = [
+  '원본 확대 육안 대조 확인',
+  '산술 폐합 검산 일치 확인',
+  '타 도면·구조계산서 대조 반영',
+  '단위·오탈자 정정 반영',
+  '판독 불분명으로 보류(기술사 확인 요망)'
+];
+
+function showBanner(msg, kind = 'info') {
+  const el = document.getElementById('statusBanner');
+  document.getElementById('bannerText').textContent = msg;
+  el.className = 'banner ' + kind;
+}
+
+function zoomModal(src) {
+  if (!src) return;
+  document.getElementById('modalImg').src = src;
+  document.getElementById('imgModal').style.display = 'flex';
+}
+
+function switchRightTab(tab) {
+  ['review', 'vibe', 'rel'].forEach(t => {
+    document.getElementById('rTabBtn-' + t).classList.toggle('active', t === tab);
+    document.getElementById('rTab-' + t).classList.toggle('active', t === tab);
+  });
+}
+
+// ================= 1. 확대 % 숫자와 실제 도면 픽셀 크기 100% 일치 =================
+function applyTrueZoom(anchorRatioX = null, anchorRatioY = null) {
+  const stage = document.getElementById('canvasStage');
+  const wrap = document.getElementById('drawingWrap');
+  if (!stage || !wrap) return;
+
+  const prevScrollL = stage.scrollLeft, prevScrollT = stage.scrollTop;
+  const prevW = wrap.offsetWidth || 1, prevH = wrap.offsetHeight || 1;
+  const rx = anchorRatioX ?? ((prevScrollL + stage.clientWidth / 2) / prevW);
+  const ry = anchorRatioY ?? ((prevScrollT + stage.clientHeight / 2) / prevH);
+
+  // 좌측 50% 스테이지 내부 실제 가용 픽셀 폭(100% 기준) 측정
+  const baseWidthPx = Math.max(240, stage.clientWidth - 18);
+  const targetWidthPx = Math.round(baseWidthPx * zoomScale);
+
+  wrap.style.width = targetWidthPx + 'px';
+  wrap.style.margin = zoomScale <= 1.0 ? '0 auto' : '0';
+  document.getElementById('zoomLbl').textContent = Math.round(zoomScale * 100) + '%';
+
+  requestAnimationFrame(() => {
+    if (zoomScale > 1.0) {
+      stage.scrollLeft = Math.max(0, rx * wrap.offsetWidth - stage.clientWidth / 2);
+      stage.scrollTop = Math.max(0, ry * wrap.offsetHeight - stage.clientHeight / 2);
+    }
+  });
+}
+
+function setZoom(z, rx = null, ry = null) {
+  zoomScale = Math.min(4.0, Math.max(0.4, Number(z.toFixed(2))));
+  applyTrueZoom(rx, ry);
+}
+
+function toggleFitPulldown(ev) {
+  ev.stopPropagation();
+  document.getElementById('sheetPulldownWrap')?.classList.remove('open');
+  document.querySelectorAll('.pulldown-wrap').forEach(el => el.classList.remove('open'));
+  document.getElementById('fitPulldownWrap')?.classList.toggle('open');
+}
+
+function selectFitPreset(mode) {
+  document.getElementById('fitPulldownWrap')?.classList.remove('open');
+  const stage = document.getElementById('canvasStage');
+  const img = document.getElementById('sheetImg');
+  if (mode === 'WIDTH') {
+    setZoom(1.0);
+    document.getElementById('btnFitMenu').textContent = '가로맞춤 ▼';
+  } else if (mode === 'PAGE') {
+    const availW = Math.max(200, stage.clientWidth - 18);
+    const availH = Math.max(160, stage.clientHeight - 18);
+    const aspect = (img && img.naturalWidth && img.naturalHeight) ? (img.naturalWidth / img.naturalHeight) : 1.414;
+    const fitAllScale = Math.min(1.0, (availH * aspect) / availW);
+    setZoom(fitAllScale);
+    document.getElementById('btnFitMenu').textContent = `전체맞춤(${Math.round(zoomScale*100)}%) ▼`;
+  } else {
+    setZoom(Number(mode));
+    document.getElementById('btnFitMenu').textContent = `맞춤 ${Math.round(zoomScale*100)}% ▼`;
+  }
+}
+
+function resetPaneRatio1to1() {
+  const wb = document.querySelector('.workbench');
+  wb.style.setProperty('--left-col', '1fr');
+  wb.style.setProperty('--right-col', '1fr');
+  document.getElementById('fitPulldownWrap')?.classList.remove('open');
+  requestAnimationFrame(() => {
+    applyTrueZoom();
+    if (option3DOn) draw3DBridge();
+  });
+}
+
+// 좌·우 경계선 드래그 크기 조정 초기화 (기본 1:1, 드래그로 20%~80% 자유 조절, 더블클릭 시 1:1 초기화)
+(function initPaneSplitter() {
+  const splitter = document.getElementById('paneSplitter');
+  const wb = document.querySelector('.workbench');
+  if (!splitter || !wb) return;
+  let dragging = false;
+
+  splitter.addEventListener('mousedown', e => {
+    e.preventDefault();
+    dragging = true;
+    splitter.classList.add('dragging');
+    document.body.style.cursor = 'col-resize';
+  });
+  splitter.addEventListener('dblclick', () => {
+    resetPaneRatio1to1();
+    showBanner('좌측:우측 화면 크기 비율을 기본 1 : 1 (50% : 50%)로 초기화했습니다.', 'info');
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const rect = wb.getBoundingClientRect();
+    const ratio = Math.min(0.80, Math.max(0.20, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const leftPct = (ratio * 100).toFixed(2);
+    const rightPct = ((1 - ratio) * 100).toFixed(2);
+    wb.style.setProperty('--left-col', `${leftPct}fr`);
+    wb.style.setProperty('--right-col', `${rightPct}fr`);
+    applyTrueZoom();
+    if (option3DOn) draw3DBridge();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    splitter.classList.remove('dragging');
+    document.body.style.cursor = '';
+  });
+})();
+
+window.addEventListener('resize', () => {
+  applyTrueZoom();
+  if (option3DOn) draw3DBridge();
+});
+
+// 마우스 휠 직접 확대/축소 (커서 위치 기준 줌!) + 드래그 패닝
+(function initZoomAndPan() {
+  const stage = document.getElementById('canvasStage');
+  const wrap = document.getElementById('drawingWrap');
+
+  stage.addEventListener('wheel', e => {
+    // 도면 위에서 Ctrl/Alt + 휠 또는 확대 상태에서 휠 조작 지원
+    if (e.ctrlKey || e.altKey) {
+      e.preventDefault();
+      const rect = wrap.getBoundingClientRect();
+      const rx = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const ry = Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height)));
+      setZoom(zoomScale + (e.deltaY < 0 ? 0.2 : -0.2), rx, ry);
+    }
+  }, { passive: false });
+
+  let panStart = null;
+  stage.addEventListener('mousedown', e => {
+    if (addBoxMode || e.target.closest('.marker-pin')) return;
+    if (zoomScale > 1.0 || e.button === 1) {
+      panStart = { x: e.clientX, y: e.clientY, sl: stage.scrollLeft, st: stage.scrollTop };
+      stage.classList.add('panning');
+    }
+  });
+  window.addEventListener('mousemove', e => {
+    if (!panStart) return;
+    stage.scrollLeft = panStart.sl - (e.clientX - panStart.x);
+    stage.scrollTop = panStart.st - (e.clientY - panStart.y);
+  });
+  window.addEventListener('mouseup', () => {
+    panStart = null;
+    stage.classList.remove('panning');
+  });
+})();
+
+// ================= 2. 좌측 화면 돋보기(Magnifier Loupe) =================
+function toggleLoupe() {
+  loupeEnabled = !loupeEnabled;
+  const btn = document.getElementById('btnLoupe');
+  btn.textContent = loupeEnabled ? '🔍 돋보기 ON' : '🔍 돋보기 OFF';
+  btn.classList.toggle('loupe-on', loupeEnabled);
+  if (!loupeEnabled) document.getElementById('loupeLens').style.display = 'none';
+}
+
+function cycleLoupeFactor() {
+  loupeFactor = loupeFactor === 2.5 ? 3.5 : (loupeFactor === 3.5 ? 5.0 : 2.5);
+  document.getElementById('btnLoupeMag').textContent = loupeFactor.toFixed(1) + 'x';
+  document.getElementById('loupeBadge').textContent = `돋보기 ${loupeFactor.toFixed(1)}x`;
+}
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Shift') shiftHeld = true;
+  if (e.altKey && e.key === '3') { e.preventDefault(); toggle3DOptionKey(); }
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'Shift') {
+    shiftHeld = false;
+    if (!loupeEnabled) document.getElementById('loupeLens').style.display = 'none';
+  }
+});
+
+(function initLoupeEvents() {
+  const wrap = document.getElementById('drawingWrap');
+  const lens = document.getElementById('loupeLens');
+  const lCanvas = document.getElementById('loupeCanvas');
+  const ctx = lCanvas.getContext('2d');
+
+  wrap.addEventListener('mousemove', e => {
+    if (!loupeEnabled && !shiftHeld) {
+      lens.style.display = 'none';
+      return;
+    }
+    const img = document.getElementById('sheetImg');
+    if (!img || !img.complete || !img.naturalWidth) return;
+
+    const rect = img.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) {
+      lens.style.display = 'none';
+      return;
+    }
+
+    lens.style.display = 'block';
+    const L = 210;
+    const lx = Math.min(window.innerWidth - L - 12, e.clientX + 18);
+    const ly = Math.max(12, e.clientY - L - 14);
+    lens.style.left = lx + 'px';
+    lens.style.top = ly + 'px';
+
+    // 현재 화면 표시 배율 위에 추가 광학 배율(loupeFactor)을 적용하여 실제 확대 체감 일치!
+    const screenToNaturalRatio = img.naturalWidth / Math.max(1, rect.width);
+    const srcSpanW = (L / loupeFactor) * screenToNaturalRatio;
+    const srcSpanH = (L / loupeFactor) * screenToNaturalRatio;
+    const sx = nx * img.naturalWidth - srcSpanW / 2;
+    const sy = ny * img.naturalHeight - srcSpanH / 2;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, L, L);
+    ctx.drawImage(img, sx, sy, srcSpanW, srcSpanH, 0, 0, L, L);
+
+    // 정밀 십자선(+) 표시
+    ctx.strokeStyle = 'rgba(15, 118, 110, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(L / 2, 0); ctx.lineTo(L / 2, L);
+    ctx.moveTo(0, L / 2); ctx.lineTo(L, L / 2);
+    ctx.stroke();
+  });
+
+  wrap.addEventListener('mouseleave', () => {
+    lens.style.display = 'none';
+  });
+})();
+
+// ================= 호정교 4매 시범 데이터 =================
+function getHojeongSampleSheets() {
+  return [
+    {
+      id: 'demo-sheet-1', index: 1, name: '표준_PSC_거더_일반도_합성예제.pdf (실사업 자료 미포함)', pageLabel: '1/1쪽',
+      imgSrc: 'data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%221800%22%20height%3D%221270%22%20viewBox%3D%220%200%201800%201270%22%3E%0A%20%20%3Crect%20width%3D%221800%22%20height%3D%221270%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Crect%20x%3D%2236%22%20y%3D%2236%22%20width%3D%221728%22%20height%3D%221198%22%20fill%3D%22none%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%224%22%2F%3E%0A%20%20%3Ctext%20x%3D%22900%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2234%22%20font-weight%3D%22800%22%20fill%3D%22%230f172a%22%3E%ED%91%9C%EC%A4%80%20PSC%20I%ED%98%95%20%EA%B1%B0%EB%8D%94%20%EC%9D%BC%EB%B0%98%EB%8F%84%20(%EA%B3%B5%EA%B0%9C%20%EB%8D%B0%EB%AA%A8%EC%9A%A9%20%ED%95%A9%EC%84%B1%20%EC%98%88%EC%A0%9C)%3C%2Ftext%3E%0A%20%20%3Cline%20x1%3D%22680%22%20y1%3D%22112%22%20x2%3D%221120%22%20y2%3D%22112%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%3C!--%20%ED%9A%A1%EB%8B%A8%EB%A9%B4%EB%8F%84%20--%3E%0A%20%20%3Ctext%20x%3D%22340%22%20y%3D%22175%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2220%22%20font-weight%3D%22700%22%20fill%3D%22%231e293b%22%3E%ED%9A%A1%20%EB%8B%A8%20%EB%A9%B4%20%EB%8F%84%20(S%3D1%3A50)%3C%2Ftext%3E%0A%20%20%3Cline%20x1%3D%22120%22%20y1%3D%22210%22%20x2%3D%22560%22%20y2%3D%22210%22%20stroke%3D%22%23dc2626%22%20stroke-width%3D%221.5%22%2F%3E%0A%20%20%3Ctext%20x%3D%22340%22%20y%3D%22203%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2214%22%20fill%3D%22%23dc2626%22%3E250%20%2B%2010.400%20%2B%20250%20%3D%2010.900%3C%2Ftext%3E%0A%20%20%3Cpolygon%20points%3D%22120%2C280%20560%2C280%20560%2C305%20120%2C305%22%20fill%3D%22%23f8fafc%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222.5%22%2F%3E%0A%20%20%3Crect%20x%3D%22120%22%20y%3D%22235%22%20width%3D%2224%22%20height%3D%2245%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%3Crect%20x%3D%22536%22%20y%3D%22235%22%20width%3D%2224%22%20height%3D%2245%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%3Cg%20stroke%3D%22%230f172a%22%20stroke-width%3D%222.2%22%20fill%3D%22%23f8fafc%22%3E%0A%20%20%20%20%3Cpolygon%20points%3D%22165%2C305%20215%2C305%20215%2C320%20196%2C330%20196%2C425%20210%2C435%20210%2C455%20170%2C455%20170%2C435%20184%2C425%20184%2C330%20165%2C320%22%2F%3E%0A%20%20%20%20%3Cpolygon%20points%3D%22275%2C305%20325%2C305%20325%2C320%20306%2C330%20306%2C425%20320%2C435%20320%2C455%20280%2C455%20280%2C435%20294%2C425%20294%2C330%20275%2C320%22%2F%3E%0A%20%20%20%20%3Crect%20x%3D%22385%22%20y%3D%22305%22%20width%3D%2242%22%20height%3D%22150%22%2F%3E%0A%20%20%20%20%3Crect%20x%3D%22490%22%20y%3D%22305%22%20width%3D%2242%22%20height%3D%22150%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%20%20%3C!--%20%EC%A2%85%EB%8B%A8%EB%A9%B4%EB%8F%84%20--%3E%0A%20%20%3Ctext%20x%3D%221180%22%20y%3D%22175%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2220%22%20font-weight%3D%22700%22%20fill%3D%22%231e293b%22%3E%EC%A2%85%20%EB%8B%A8%20%EB%A9%B4%20%EB%8F%84%20(%EB%B0%98%EA%B2%BD%EA%B0%84%2021.900%20m%20%2F%20%EC%A0%84%EC%9E%A5%2043.800%20m)%3C%2Ftext%3E%0A%20%20%3Crect%20x%3D%22680%22%20y%3D%22245%22%20width%3D%22980%22%20height%3D%22150%22%20fill%3D%22%23f8fafc%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222.5%22%2F%3E%0A%20%20%3Cline%20x1%3D%22680%22%20y1%3D%22262%22%20x2%3D%221660%22%20y2%3D%22262%22%20stroke%3D%22%2316a34a%22%20stroke-width%3D%221.5%22%2F%3E%0A%20%20%3Cline%20x1%3D%22920%22%20y1%3D%22262%22%20x2%3D%22920%22%20y2%3D%22375%22%20stroke%3D%22%230284c7%22%20stroke-width%3D%222%22%20stroke-dasharray%3D%227%2C5%22%2F%3E%0A%20%20%3Cline%20x1%3D%22680%22%20y1%3D%22375%22%20x2%3D%221660%22%20y2%3D%22375%22%20stroke%3D%22%230284c7%22%20stroke-width%3D%221.5%22%20stroke-dasharray%3D%227%2C5%22%2F%3E%0A%20%20%3Ctext%20x%3D%221170%22%20y%3D%22325%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2216%22%20font-weight%3D%22700%22%20fill%3D%22%23334155%22%3EPSC%20I-GIRDER%20(H%3D1.800%20m%2C%20fck%3D45%20MPa)%3C%2Ftext%3E%0A%20%20%3C!--%20%EB%8B%A8%EB%A9%B4%20A-A%2C%20B-B%2C%20C-C%20--%3E%0A%20%20%3Ctext%20x%3D%221080%22%20y%3D%22560%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2219%22%20font-weight%3D%22700%22%20fill%3D%22%231e293b%22%3E%EB%8B%A8%EB%A9%B4%20A-A%20(%EB%8B%A8%EB%B6%80)%3C%2Ftext%3E%0A%20%20%3Crect%20x%3D%221010%22%20y%3D%22600%22%20width%3D%22140%22%20height%3D%22270%22%20fill%3D%22%23f8fafc%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222.5%22%2F%3E%0A%20%20%3Ctext%20x%3D%221350%22%20y%3D%22560%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2219%22%20font-weight%3D%22700%22%20fill%3D%22%231e293b%22%3E%EB%8B%A8%EB%A9%B4%20B-B%20(%EC%A0%95%EC%B0%A9%EB%B6%80)%3C%2Ftext%3E%0A%20%20%3Cpolygon%20points%3D%221270%2C600%201430%2C600%201430%2C630%201405%2C640%201405%2C835%201420%2C845%201420%2C870%201280%2C870%201280%2C845%201295%2C835%201295%2C640%201270%2C630%22%20fill%3D%22%23f8fafc%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222.5%22%2F%3E%0A%20%20%3Crect%20x%3D%221315%22%20y%3D%22602%22%20width%3D%2270%22%20height%3D%2248%22%20fill%3D%22none%22%20stroke%3D%22%230284c7%22%20stroke-width%3D%222%22%20stroke-dasharray%3D%226%2C4%22%2F%3E%0A%20%20%3Ctext%20x%3D%221600%22%20y%3D%22560%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2219%22%20font-weight%3D%22700%22%20fill%3D%22%231e293b%22%3E%EB%8B%A8%EB%A9%B4%20C-C%20(%EB%B3%80%EB%8B%A8%EB%A9%B4)%3C%2Ftext%3E%0A%20%20%3Cpolygon%20points%3D%221520%2C600%201680%2C600%201680%2C630%201632%2C650%201632%2C830%201670%2C845%201670%2C870%201530%2C870%201530%2C845%201568%2C830%201568%2C650%201520%2C630%22%20fill%3D%22%23f8fafc%22%20stroke%3D%22%230f172a%22%20stroke-width%3D%222.5%22%2F%3E%0A%20%20%3C!--%20%EC%9E%AC%EB%A3%8C%ED%91%9C%20%EB%B0%8F%20%EC%84%A4%EA%B3%84%EC%A1%B0%EA%B1%B4%20--%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22560%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2219%22%20font-weight%3D%22700%22%20fill%3D%22%231e293b%22%3E%EC%9E%AC%20%EB%A3%8C%20%ED%91%9C%20(%ED%95%A9%EC%84%B1%20%EC%98%88%EC%A0%9C)%3C%2Ftext%3E%0A%20%20%3Crect%20x%3D%22615%22%20y%3D%22580%22%20width%3D%22335%22%20height%3D%22170%22%20fill%3D%22none%22%20stroke%3D%22%2316a34a%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%3Cline%20x1%3D%22615%22%20y1%3D%22620%22%20x2%3D%22950%22%20y2%3D%22620%22%20stroke%3D%22%2316a34a%22%2F%3E%3Cline%20x1%3D%22615%22%20y1%3D%22665%22%20x2%3D%22950%22%20y2%3D%22665%22%20stroke%3D%22%2316a34a%22%2F%3E%3Cline%20x1%3D%22615%22%20y1%3D%22710%22%20x2%3D%22950%22%20y2%3D%22710%22%20stroke%3D%22%2316a34a%22%2F%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22606%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%EC%BD%98%ED%81%AC%EB%A6%AC%ED%8A%B8%2025-45-18%20%7C%20m%C2%B3%20%7C%2041.288%3C%2Ftext%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22648%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2214%22%20fill%3D%22%23b45309%22%3E%EA%B1%B0%ED%91%B8%EC%A7%91%20(%EB%8B%A8%EC%9C%84%20%ED%99%95%EC%9D%B8%ED%95%84%EC%9A%94)%20%7C%20tonf%3F%20%7C%209.541%3C%2Ftext%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22693%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2214%22%3E1%EC%B0%A8%20%EA%B0%95%EC%97%B0%EC%84%A0%20%C3%9815.2%2013-4EA%20%7C%20tonf%20%7C%202.750%3C%2Ftext%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22735%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2214%22%3E%EC%B2%A0%EA%B7%BC%20SD400%20%7C%20tonf%20%7C%205.367%3C%2Ftext%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22830%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2219%22%20font-weight%3D%22700%22%20fill%3D%22%231e293b%22%3E%EC%84%A4%20%EA%B3%84%20%EC%A1%B0%20%EA%B1%B4%3C%2Ftext%3E%0A%20%20%3Crect%20x%3D%22615%22%20y%3D%22850%22%20width%3D%22335%22%20height%3D%22140%22%20fill%3D%22none%22%20stroke%3D%22%2316a34a%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22895%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2214%22%3E%EC%BD%98%ED%81%AC%EB%A6%AC%ED%8A%B8%20fck%20%3D%2045.0%20MPa%20%2F%20fci%20%3D%2040.5%20MPa%3C%2Ftext%3E%0A%20%20%3Ctext%20x%3D%22780%22%20y%3D%22945%22%20text-anchor%3D%22middle%22%20font-family%3D%22Malgun%20Gothic%2Csans-serif%22%20font-size%3D%2214%22%20fill%3D%22%23b45309%22%3E%EA%B8%B4%EC%9E%A5%EC%9E%AC%20fpu%20%3D%201%2C880%20MPa%20(%EC%8A%B9%EC%9D%B8%EA%B0%92%20%EB%8C%80%EC%A1%B0%ED%95%84%EC%9A%94)%3C%2Ftext%3E%0A%3C%2Fsvg%3E',
+      items: [
+        {
+          id: 'S1-Q1', qCode: 'Q1', priority: 1, category: '치수 미표기',
+          location: '횡단면도 방호벽 하부 내측 헌치 폭',
+          reason: '상단 폭(250)만 표기되고 하부 내측 폭(450 추정) 치수 미표기',
+          box: [0.06, 0.18, 0.11, 0.25], cropSrc: '',
+          status: 'ASK', selectedIdx: 0, customValue: '', finalValue: '', userReason: '',
+          proposals: [
+            { label: '[수정제안 1 · 추천] 450 mm 적용 + CHECK_HOLD 구름마크 유지', value: '450', hold: true, defaultReason: '하부폭 치수 미표기로 450 임시 적용 후 보류 표시' },
+            { label: '[수정제안 2] 450 mm 확정 (표준 방호벽 제원 적용)', value: '450', hold: false, defaultReason: '표준 방호벽 제원 대조 확정' },
+            { label: '[직접 입력] 사용자 치수 직접 입력...', value: '__CUSTOM__', hold: false, defaultReason: '' }
+          ]
+        },
+        {
+          id: 'S1-Q2', qCode: 'Q2', priority: 2, category: '선종 불분명',
+          location: '단면B-B 상부 중앙 정착구 블록아웃 사각선',
+          reason: '파선 간격이 촘촘해 실선과 은선(점선) 구분 확인 필요',
+          box: [0.72, 0.47, 0.78, 0.53], cropSrc: '',
+          status: 'ASK', selectedIdx: 0, customValue: '', finalValue: '', userReason: '',
+          proposals: [
+            { label: '[수정제안 1 · 추천] 은선(점선, HIDDEN)으로 작도', value: 'HIDDEN', hold: false, defaultReason: '블록아웃 내부 은선 확인' },
+            { label: '[수정제안 2] 실선(CONTINUOUS)으로 변경', value: 'CONTINUOUS', hold: false, defaultReason: '절단선 기준 실선 처리' },
+            { label: '[수정제안 3] 선 삭제(DELETE)', value: 'DELETE', hold: false, defaultReason: '보조선 삭제' }
+          ]
+        },
+        {
+          id: 'S1-Q5', qCode: 'Q3', priority: 3, category: '표 단위 이상',
+          location: '재료표 거푸집 단위 ("tonf?" 인쇄)',
+          reason: '거푸집 단위가 tonf로 표기되어 면적 단위 m² 오기 확인 필요',
+          box: [0.35, 0.49, 0.53, 0.53], cropSrc: '',
+          status: 'ASK', selectedIdx: 0, customValue: '', finalValue: '', userReason: '',
+          proposals: [
+            { label: '[수정제안 1 · 추천] 원문(tonf) 보존 + CHECK_HOLD 구름마크 표기', value: 'tonf', hold: true, defaultReason: '원문 보존 및 수량산출서 대조 보류' },
+            { label: '[수정제안 2] m²로 단위 정정 반영', value: 'm²', hold: false, defaultReason: '수량산출서 대조에 따른 m² 단위 정정' },
+            { label: '[직접 입력] 단위 직접 입력...', value: '__CUSTOM__', hold: false, defaultReason: '' }
+          ]
+        },
+        {
+          id: 'S1-Q6', qCode: 'Q4', priority: 3, category: '설계조건 수치',
+          location: '설계조건 긴장재 극한강도 ("1,880 MPa")',
+          reason: '일반 KS 규격(1,860 MPa) 대비 계산서 승인 강재값 확인 필요',
+          box: [0.35, 0.72, 0.53, 0.76], cropSrc: '',
+          status: 'ASK', selectedIdx: 0, customValue: '', finalValue: '', userReason: '',
+          proposals: [
+            { label: '[수정제안 1 · 추천] 1,880 MPa 유지 + CHECK_HOLD 보류 표시', value: '1,880', hold: true, defaultReason: '계산서 대조 전까지 보류 표시' },
+            { label: '[수정제안 2] 1,860 MPa로 수정', value: '1,860', hold: false, defaultReason: '승인 규격 1,860 MPa 반영' }
+          ]
+        }
+      ]
+    }
+  ];
+}
+
+// ================= 3. 우측 수정·확인 직후 좌측 도면 즉시 업데이트 =================
+function toggleLeftViewSource() {
+  leftViewMode = leftViewMode === 'OVERLAY' ? 'CADCRAFT' : 'OVERLAY';
+  updateLeftViewButtonText();
+  renderMarkersAndOverlay();
+}
+
+function updateLeftViewButtonText() {
+  const btn = document.getElementById('btnViewMode');
+  if (leftViewMode === 'CADCRAFT') {
+    btn.textContent = '화면: CADCraft 실시간 도면';
+    btn.classList.add('active');
+  } else {
+    btn.textContent = '화면: 원본+실시간패치';
+    btn.classList.remove('active');
+  }
+}
+
+function makeScallopCloudPath(x, y, w, h) {
+  // SVG revision cloud path in percentage coordinates (0..1000 viewBox)
+  const stepX = Math.max(12, w / 4), stepY = Math.max(12, h / 3);
+  let d = `M ${x} ${y}`;
+  for (let cx = x; cx < x + w; cx += stepX) {
+    const nx = Math.min(x + w, cx + stepX);
+    d += ` Q ${(cx + nx) / 2} ${y - 9} ${nx} ${y}`;
+  }
+  for (let cy = y; cy < y + h; cy += stepY) {
+    const ny = Math.min(y + h, cy + stepY);
+    d += ` Q ${x + w + 9} ${(cy + ny) / 2} ${x + w} ${ny}`;
+  }
+  for (let cx = x + w; cx > x; cx -= stepX) {
+    const nx = Math.max(x, cx - stepX);
+    d += ` Q ${(cx + nx) / 2} ${y + h + 9} ${nx} ${y + h}`;
+  }
+  for (let cy = y + h; cy > y; cy -= stepY) {
+    const ny = Math.max(y, cy - stepY);
+    d += ` Q ${x - 9} ${(cy + ny) / 2} ${x} ${ny}`;
+  }
+  return d + ' Z';
+}
+
+function renderMarkersAndOverlay() {
+  const sh = getCurrentSheet();
+  const img = document.getElementById('sheetImg');
+  const layer = document.getElementById('markersLayer');
+  const callouts = document.getElementById('liveCalloutsLayer');
+  const svg = document.getElementById('livePatchSvg');
+  layer.innerHTML = '';
+  callouts.innerHTML = '';
+  svg.setAttribute('viewBox', '0 0 1000 1000');
+  svg.innerHTML = '';
+
+  if (!sh) { img.removeAttribute('src'); return; }
+
+  // 도면 1(일반도)에서 CADCraft 실시간 모드가 켜져 있고 생성된 CAD 이미지가 있으면 실제 CADCraft 도면을 표시!
+  const useCadImg = (leftViewMode === 'CADCRAFT' && sh.index === 1 && latestCadPreviewUrl);
+  const desiredSrc = useCadImg ? latestCadPreviewUrl : sh.imgSrc;
+  if (img.getAttribute('data-cur-src') !== desiredSrc) {
+    img.onload = () => applyTrueZoom();
+    img.src = desiredSrc;
+    img.setAttribute('data-cur-src', desiredSrc);
+  }
+
+  // CADCraft 실시간 도면 모드에서는 CAD 자체에 수정값과 revcloud가 이미 그려져 있으므로 마커 중복을 최소화
+  if (useCadImg) return;
+
+  let svgPaths = '';
+  sh.items.forEach(it => {
+    const [x0, y0, x1, y1] = it.box;
+    const pin = document.createElement('div');
+    pin.className = `marker-pin st-${it.status} ${it.id === selectedItemId ? 'selected' : ''}`;
+    pin.style.left = (x0 * 100) + '%';
+    pin.style.top = (y0 * 100) + '%';
+    pin.style.width = Math.max(1.8, (x1 - x0) * 100) + '%';
+    pin.style.height = Math.max(1.8, (y1 - y0) * 100) + '%';
+    pin.onclick = (e) => { e.stopPropagation(); selectItem(it.id); };
+    pin.innerHTML = `<span class="marker-tag">${it.qCode}</span>`;
+    layer.appendChild(pin);
+
+    // 확정(OK) 또는 보류(HOLD) 입력된 항목은 좌측 도면 해당 위치에 즉시 시각적 패치(구름마크/선종/수정수치 배지) 렌더링!
+    if (it.status === 'HOLD') {
+      const p = makeScallopCloudPath(x0 * 1000, y0 * 1000, Math.max(24, (x1 - x0) * 1000), Math.max(22, (y1 - y0) * 1000));
+      svgPaths += `<path d="${p}" fill="rgba(201,42,42,0.08)" stroke="#dc2626" stroke-width="2.5"/>`;
+      const badge = document.createElement('div');
+      badge.className = 'patch-callout hold';
+      badge.style.left = (x0 * 100) + '%';
+      badge.style.top = (y1 * 100 + 0.5) + '%';
+      badge.textContent = `☁ HOLD: ${it.finalValue}`;
+      callouts.appendChild(badge);
+    } else if (it.status === 'OK' && it.finalValue) {
+      const sx = x0 * 1000, sy = y0 * 1000, sw = Math.max(24, (x1 - x0) * 1000), shh = Math.max(20, (y1 - y0) * 1000);
+      if (it.finalValue === 'HIDDEN') {
+        svgPaths += `<rect x="${sx}" y="${sy}" width="${sw}" height="${shh}" fill="rgba(14,159,110,0.07)" stroke="#0284c7" stroke-width="2.4" stroke-dasharray="9,5"/>`;
+      } else if (it.finalValue === 'DELETE') {
+        svgPaths += `<rect x="${sx}" y="${sy}" width="${sw}" height="${shh}" fill="rgba(255,255,255,0.88)" stroke="#ef4444" stroke-width="1.8"/><line x1="${sx}" y1="${sy}" x2="${sx+sw}" y2="${sy+shh}" stroke="#ef4444" stroke-width="2"/>`;
+      } else {
+        svgPaths += `<rect x="${sx}" y="${sy}" width="${sw}" height="${shh}" fill="rgba(13,138,95,0.12)" stroke="#0d8a5f" stroke-width="2.4"/>`;
+      }
+      const badge = document.createElement('div');
+      badge.className = 'patch-callout ok';
+      badge.style.left = (x0 * 100) + '%';
+      badge.style.top = (y1 * 100 + 0.5) + '%';
+      badge.textContent = `✔ 반영: ${it.finalValue}`;
+      callouts.appendChild(badge);
+    }
+  });
+  svg.innerHTML = svgPaths;
+}
+
+// ================= 4. 바이브(Vibe) CADCraft 스튜디오 제어 =================
+function appendVibeMessage(role, html) {
+  const box = document.getElementById('vibeLog');
+  const div = document.createElement('div');
+  div.className = 'vibe-msg ' + role;
+  div.innerHTML = html;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function runVibePreset(txt) {
+  document.getElementById('vibeInput').value = txt;
+  sendVibeCommand();
+}
+
+async function sendVibeCommand() {
+  const inp = document.getElementById('vibeInput');
+  const prompt = inp.value.trim();
+  if (!prompt) return;
+  inp.value = '';
+
+  switchRightTab('vibe');
+  appendVibeMessage('user', prompt.replace(/</g, '&lt;'));
+
+  try {
+    const resp = await fetch('/api/vibe-cadcraft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt })
+    });
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.error || 'Vibe 실행 실패');
+
+    latestCadPreviewUrl = data.cadPreviewUrl;
+    relationMemory = data.relations;
+    bridge3DData = data.bridge3D;
+
+    // 도면 1(일반도)의 실제 CADCraft 도면 화면으로 좌측 뷰를 즉시 전환·갱신!
+    if (sheets[0]) currentSheetId = sheets[0].id;
+    leftViewMode = 'CADCRAFT';
+    updateLeftViewButtonText();
+
+    auditLogs.unshift({
+      time: new Date().toTimeString().slice(0, 8),
+      isoTime: new Date().toISOString(),
+      sheetId: sheets[0]?.id || 'sheet-1',
+      sheetIndex: 1,
+      sheetName: '바이브 CADCraft',
+      itemId: 'VIBE',
+      qCode: 'VIBE',
+      location: '바이브 직접 제어',
+      proposalLabel: prompt,
+      finalValue: 'CADCraft 반영',
+      reason: data.message,
+      status: 'OK'
+    });
+
+    appendVibeMessage('bot', `<strong>✔ ${data.message}</strong><br><span style="font-size:8px;color:var(--sub);">객체 ${data.entityCount}개 · HOLD 구름마크 ${data.remainingHoldCount}건 · 연관관계 학습 ${data.relations?.learnedCount || 15}건</span>`);
+    renderAll();
+    if (option3DOn) draw3DBridge();
+  } catch (err) {
+    // 정적 사이트(GitHub Pages 등 로컬 서버 없는 환경) 브라우저 내장 바이브 폴백 처리
+    const m = applyClientStaticVibe(prompt);
+    appendVibeMessage('bot', `<strong>✔ [웹 정적모드 반영] ${m}</strong><br><span style="font-size:8px;color:var(--sub);">로컬 CADCraft DWG 직접 갱신은 PC에서 start_SL_도면_판독기.bat 실행 시 자동 연결됩니다.</span>`);
+    renderAll();
+    if (option3DOn) draw3DBridge();
+  }
+}
+
+// 정적 호스팅(GitHub Pages) 환경용 브라우저 내장 3D·연관관계·바이브 폴백 엔진
+let clientParams = { ccWebW: 550, slabT: 240, formUnit: 'tonf', spanL: 43800, totalW: 10900, learnedCount: 14 };
+
+function buildClientStatic3DAndRelations(eventNote = null) {
+  if (eventNote) clientParams.learnedCount++;
+  const stations = [0, 1000, 1800, 3000, 5000, 11850, 21900, 31950, 38800, 40800, 42000, 42800, 43800];
+  const prof = (sx) => {
+    const x = sx <= 21900 ? sx : (43800 - sx);
+    const t = x <= 1000 ? 0 : (x >= 5000 ? 1 : (x - 1000) / 4000);
+    const wh = x <= 1000 ? 450 : (x <= 3000 ? 450 + (clientParams.ccWebW / 2 - 450) * ((x - 1000) / 2000) : (x < 5000 ? (clientParams.ccWebW / 2) + (100 - clientParams.ccWebW / 2) * ((x - 3000) / 2000) : 100));
+    const yb2 = 200 + Math.round(150 * t), yt1 = 1650 - Math.round(33 * (1 - t) + 150 * t);
+    return [[-450,0],[450,0],[450,200],[wh,yb2],[wh,yt1],[600,1650],[600,1800],[-600,1800],[-600,1650],[-wh,yt1],[-wh,yb2],[-450,200]];
+  };
+  const girders = [-4050, -1350, 1350, 4050].map((gy, i) => {
+    const zd = -0.02 * Math.abs(gy);
+    return { id: 'G'+(i+1), offsetY: gy, zDrop: zd, rings: stations.map(x => prof(x).map(([ly,lz]) => [x, gy+ly, zd+lz])) };
+  });
+  const ths = [0, 5550, 10050, 13900, 16400, 18900, 19900, 21900];
+  const tdefs = [
+    { id:'T1(1차)', z:[235,187,148,45,45,143,197,200], y:[450,340,245,160,130,115,112,110] },
+    { id:'T2(1차)', z:[-235,-187,-148,-45,-45,-143,-197,-200], y:[450,340,245,160,130,115,112,110] },
+    { id:'T3(1차)', z:[60,58,53,49,45,143,197,200], y:[925,680,480,320,235,180,168,164] },
+    { id:'T4(1차)', z:[-60,-58,-53,-49,-45,-143,-197,-200], y:[925,680,480,320,235,180,168,164] },
+    { id:'T5(2차)', z:[110,35,36,35,36,142,149,0], y:[1750,1210,820,520,380,285,260,240], sx:1800 },
+    { id:'T6(2차)', z:[-110,-35,-36,-35,-36,-142,-149,0], y:[1750,1210,820,520,380,285,260,240], sx:1800 }
+  ];
+  const tendons = [];
+  girders.forEach(g => tdefs.forEach(td => {
+    const pts = [];
+    for (let i = 0; i < ths.length; i++) pts.push([Math.max(td.sx||0, ths[i]), g.offsetY + td.z[i], g.zDrop + td.y[i]]);
+    for (let i = ths.length - 2; i >= 0; i--) pts.push([43800 - Math.max(td.sx||0, ths[i]), g.offsetY + td.z[i], g.zDrop + td.y[i]]);
+    tendons.push({ girderId: g.id, tendonId: td.id, points: pts });
+  }));
+  bridge3DData = { spanLength: 43800, totalWidth: 10900, girderHeight: 1800, slabThickness: clientParams.slabT, barrierHeight: 1050, barrierTopW: 250, barrierBaseW: 450, crossSlope: 0.02, girders, tendons };
+  relationMemory = {
+    learnedCount: clientParams.learnedCount,
+    relations: [
+      { id: 'REL-01', type: '종단↔단면 3D 변단면 로프팅', source: '종단면도 절단위치', target: '단면 A~F 복부폭', formula: `A-A(900) → C-C(${clientParams.ccWebW}) → D~F(200) mm`, consistent: clientParams.ccWebW === 550, statusText: '3D 변단면 솔리드 실시간 연동 중' },
+      { id: 'REL-02', type: '횡단↔바닥판·방호벽 공간배치', source: '횡단면도 4주형@2,700', target: '3D 상부 슬래브', formula: `총폭 10,900 mm | 바닥판 두께 ${clientParams.slabT} mm`, consistent: true, statusText: '2% 편경사 및 슬래브 두께 연동됨' },
+      { id: 'REL-03', type: '강연선 제원 ↔ 3D 쉬스 좌표(x,y,z)', source: '1차(4조)·2차(2조)', target: '쉬스 ①~⑥ 공간곡선', formula: '전장 43,800 mm 대칭 24가닥 포물선', consistent: true, statusText: '3D 투시 텐던 선형 매핑 완료' },
+      { id: 'REL-04', type: '재료표 ↔ 배근도 ↔ 철근표', source: `거푸집(${clientParams.formUnit})`, target: '도면 간 물량·단위', formula: `거푸집 단위=${clientParams.formUnit}`, consistent: clientParams.formUnit === 'm²', statusText: clientParams.formUnit === 'm²' ? '단위 정합 완료' : '단위 확인 추적 중' }
+    ],
+    history: eventNote ? [{ time: new Date().toTimeString().slice(0,8), event: eventNote }] : []
+  };
+}
+
+function applyClientStaticVibe(p) {
+  let msg = '';
+  if (/(단면\s*C-?C|CC).*복부[^\d]*(\d{3})/i.test(p)) {
+    clientParams.ccWebW = Number(p.match(/(\d{3})/)[1]);
+    msg += `단면C-C 복부폭 ${clientParams.ccWebW} mm 반영. `;
+  }
+  if (/바닥판.*두께[^\d]*(\d{3})/i.test(p)) {
+    clientParams.slabT = Number(p.match(/두께[^\d]*(\d{3})/i)[1]);
+    msg += `바닥판 두께 ${clientParams.slabT} mm 반영. `;
+  }
+  if (/거푸집.*단위.*(m2|m²|tonf)/i.test(p)) {
+    clientParams.formUnit = 'm²';
+    if (sheets[0]?.items?.[4]) { sheets[0].items[4].status = 'OK'; sheets[0].items[4].finalValue = 'm²'; sheets[0].items[4].userReason = '바이브 명령 정정'; }
+    msg += `거푸집 단위 m² 반영. `;
+  }
+  if (!msg) msg = `"${p}" 요청을 연관관계 및 3D 모델에 기록했습니다.`;
+  buildClientStatic3DAndRelations(p);
+  return msg;
+}
+
+// ================= 5. 도면 연관관계 학습 조회 & 3차원 도면화(3D Canvas + 3D DXF) =================
+async function fetchInitialRelationsAnd3D() {
+  try {
+    const resp = await fetch('/api/relations');
+    if (resp.ok) {
+      const data = await resp.json();
+      relationMemory = data.relations;
+      bridge3DData = data.bridge3D;
+      if (data.cadPreviewUrl) latestCadPreviewUrl = data.cadPreviewUrl;
+      renderRelationsPanel();
+      if (option3DOn) draw3DBridge();
+      return;
+    }
+  } catch (_) {}
+  buildClientStatic3DAndRelations();
+  renderRelationsPanel();
+  if (option3DOn) draw3DBridge();
+}
+
+function renderRelationsPanel() {
+  if (!relationMemory) return;
+  document.getElementById('relCountTxt').textContent = `${relationMemory.learnedCount}건`;
+  const box = document.getElementById('relationCardsBox');
+  if (!box) return;
+  box.innerHTML = relationMemory.relations.map(r => `
+    <div class="rel-card">
+      <h4>
+        <span>[${r.id}] ${r.type}</span>
+        <span class="pill-mini ${r.consistent ? 'pm-ok' : 'pm-ask'}">${r.consistent ? '정합 일치' : '변경 추적 중'}</span>
+      </h4>
+      <div class="rel-meta">
+        <strong>연결:</strong> ${r.source} ⟷ ${r.target}<br>
+        <strong>학습 관계식:</strong> ${r.formula}<br>
+        <strong>상태:</strong> ${r.statusText}
+      </div>
+    </div>
+  `).join('') + (relationMemory.history?.length ? `
+    <div class="rel-card">
+      <h4>최근 연관관계 자동 재학습 로그</h4>
+      <div class="rel-meta">${relationMemory.history.slice(0, 6).map(h => `• [${h.time}] ${h.event}`).join('<br>')}</div>
+    </div>` : '');
+}
+
+function toggle3DOptionKey() {
+  option3DOn = !option3DOn;
+  const btn = document.getElementById('btn3DOptionKey');
+  btn.textContent = option3DOn ? '🧊 3D 도면화 옵션: ON' : '🧊 3D 도면화 옵션: OFF';
+  btn.classList.toggle('on', option3DOn);
+
+  document.getElementById('canvasStage').style.display = option3DOn ? 'none' : 'block';
+  document.getElementById('stage3DWrap').classList.toggle('active', option3DOn);
+  if (option3DOn) {
+    if (!bridge3DData) fetchInitialRelationsAnd3D();
+    requestAnimationFrame(draw3DBridge);
+  } else {
+    applyTrueZoom();
+  }
+}
+
+function set3DCamera(yaw, pitch, dist) {
+  cam3D.yaw = yaw; cam3D.pitch = pitch; cam3D.dist = dist; cam3D.panX = 0; cam3D.panY = 0;
+  draw3DBridge();
+}
+
+function toggle3DXray() {
+  xray3D = !xray3D;
+  document.getElementById('btnXray').textContent = `투시(텐던 ①~⑥): ${xray3D ? 'ON' : 'OFF'}`;
+  draw3DBridge();
+}
+
+async function export3DDxf() {
+  try {
+    showBanner('학습된 도면 연관관계(단면 로프팅 + 횡단 편경사 + 쉬스 3차원 좌표)로 3D DXF/DWG를 생성 중입니다...', 'info');
+    const resp = await fetch('/api/export-3d', { method: 'POST' });
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.error);
+    relationMemory = data.relations;
+    renderRelationsPanel();
+    const a = document.createElement('a');
+    a.href = data.dxfFile;
+    a.download = '호정교_3D_연관통합모델.dxf';
+    a.click();
+    showBanner(`3차원 도면화 생성 완료! (거더 ${data.girderCount}본 변단면 솔리드 + 3차원 텐던 ${data.tendonCount}가닥 → ${data.dxfFile})`, 'info');
+  } catch (err) {
+    // 정적 사이트(GitHub Pages) 브라우저 직접 3D DXF 생성 폴백
+    if (!bridge3DData) buildClientStatic3DAndRelations('3D DXF 브라우저 생성');
+    const m = bridge3DData;
+    const dxf = ['0','SECTION','2','HEADER','9','$INSUNITS','70','4','0','ENDSEC','0','SECTION','2','ENTITIES'];
+    m.girders.forEach(g => {
+      for (let s = 0; s < g.rings.length - 1; s++) {
+        const rA = g.rings[s], rB = g.rings[s + 1];
+        for (let v = 0; v < rA.length; v++) {
+          const vn = (v + 1) % rA.length;
+          const q = [rA[v], rB[v], rB[vn], rA[vn]];
+          dxf.push('0','3DFACE','8','3D_GIRDER','10',q[0][0],'20',q[0][1],'30',q[0][2],'11',q[1][0],'21',q[1][1],'31',q[1][2],'12',q[2][0],'22',q[2][1],'32',q[2][2],'13',q[3][0],'23',q[3][1],'33',q[3][2]);
+        }
+      }
+    });
+    m.tendons.forEach(td => {
+      dxf.push('0','POLYLINE','8','3D_TENDON','66','1','70','8');
+      td.points.forEach(p => dxf.push('0','VERTEX','8','3D_TENDON','70','32','10',p[0],'20',p[1],'30',p[2]));
+      dxf.push('0','SEQEND');
+    });
+    dxf.push('0','ENDSEC','0','EOF');
+    downloadBlob('SL_3D_연관통합모델.dxf', dxf.join('\r\n'), 'application/dxf');
+    showBanner('브라우저에서 직접 3차원 통합 DXF 도면(SL_3D_연관통합모델.dxf)을 생성·다운로드했습니다.', 'info');
+  }
+}
+
+// Interactive 3D Bridge Renderer (Pure HTML5 Canvas 3D Projection — zero external WebGL dependency)
+(function init3DControls() {
+  const c = document.getElementById('canvas3D');
+  let drag = null;
+  c.addEventListener('contextmenu', e => e.preventDefault());
+  c.addEventListener('mousedown', e => {
+    drag = { x: e.clientX, y: e.clientY, btn: e.button, yaw: cam3D.yaw, pitch: cam3D.pitch, px: cam3D.panX, py: cam3D.panY };
+  });
+  window.addEventListener('mousemove', e => {
+    if (!drag || !option3DOn) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.btn === 2) {
+      cam3D.panX = drag.px + dx;
+      cam3D.panY = drag.py + dy;
+    } else {
+      cam3D.yaw = drag.yaw + dx * 0.007;
+      cam3D.pitch = Math.max(-1.35, Math.min(1.45, drag.pitch + dy * 0.007));
+    }
+    draw3DBridge();
+  });
+  window.addEventListener('mouseup', () => { drag = null; });
+  c.addEventListener('wheel', e => {
+    if (!option3DOn) return;
+    e.preventDefault();
+    cam3D.dist = Math.max(0.35, Math.min(2.8, cam3D.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+    draw3DBridge();
+  }, { passive: false });
+})();
+
+function draw3DBridge() {
+  if (!option3DOn) return;
+  const canvas = document.getElementById('canvas3D');
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 20 || rect.height < 20) return;
+  canvas.width = rect.width * devicePixelRatio;
+  canvas.height = rect.height * devicePixelRatio;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const W = rect.width, H = rect.height;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, W, H);
+
+  const m = bridge3DData;
+  if (!m) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '12px Malgun Gothic';
+    ctx.fillText('3D 연관 모델 데이터를 불러오는 중입니다...', 24, 34);
+    return;
+  }
+
+  const cx0 = m.spanLength / 2, cy0 = 0, cz0 = 1100;
+  const cosY = Math.cos(cam3D.yaw), sinY = Math.sin(cam3D.yaw);
+  const cosP = Math.cos(cam3D.pitch), sinP = Math.sin(cam3D.pitch);
+  const scaleBase = (Math.min(W, H) * 0.72) / (32000 * cam3D.dist);
+
+  function proj(pt) {
+    const x = pt[0] - cx0, y = pt[1] - cy0, z = (pt[2] - cz0) * 2.2; // 수직 배율 2.2배 강조로 단면·텐던 곡률 명확화
+    const rx = x * cosY - y * sinY;
+    const ry = x * sinY + y * cosY;
+    const rz = z * cosP - ry * sinP;
+    const depth = z * sinP + ry * cosP;
+    const persp = 95000 / Math.max(25000, 95000 + depth);
+    return [
+      W / 2 + cam3D.panX + rx * scaleBase * persp,
+      H / 2 + cam3D.panY - rz * scaleBase * persp,
+      depth
+    ];
+  }
+
+  // Draw reference grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx <= m.spanLength; gx += 5475) {
+    const a = proj([gx, -7000, -200]), b = proj([gx, 7000, -200]);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+
+  // Collect faces for painter's depth sort
+  const faces = [];
+  for (const g of m.girders) {
+    for (let s = 0; s < g.rings.length - 1; s++) {
+      const rA = g.rings[s], rB = g.rings[s + 1];
+      for (let v = 0; v < rA.length; v++) {
+        const vn = (v + 1) % rA.length;
+        const pts = [rA[v], rB[v], rB[vn], rA[vn]].map(proj);
+        const avgD = (pts[0][2] + pts[1][2] + pts[2][2] + pts[3][2]) / 4;
+        faces.push({ pts, depth: avgD, fill: xray3D ? 'rgba(56, 189, 248, 0.13)' : 'rgba(148, 163, 184, 0.85)', stroke: 'rgba(125, 211, 252, 0.45)' });
+      }
+    }
+    // End caps
+    for (const ring of [g.rings[0], g.rings[g.rings.length - 1]]) {
+      const pts = ring.map(proj);
+      const avgD = pts.reduce((a, p) => a + p[2], 0) / pts.length;
+      faces.push({ pts, depth: avgD, fill: 'rgba(59, 130, 246, 0.35)', stroke: '#60a5fa' });
+    }
+  }
+
+  // Deck slab & barriers (translucent so girders & tendons underneath are visible)
+  const hw = m.totalWidth / 2, L = m.spanLength;
+  const zCB = m.girderHeight, zEB = zCB - m.crossSlope * hw;
+  const zCT = zCB + m.slabThickness, zET = zEB + m.slabThickness;
+  for (const quad of [
+    [[0, -hw, zET], [L, -hw, zET], [L, 0, zCT], [0, 0, zCT]],
+    [[0, 0, zCT], [L, 0, zCT], [L, hw, zET], [0, hw, zET]]
+  ]) {
+    const pts = quad.map(proj);
+    faces.push({ pts, depth: pts.reduce((a, p) => a + p[2], 0) / 4, fill: 'rgba(16, 185, 129, 0.15)', stroke: 'rgba(52, 211, 153, 0.5)' });
+  }
+  for (const sgn of [-1, 1]) {
+    const yO = sgn * hw, yI = sgn * (hw - m.barrierTopW), zT = zET + m.barrierHeight;
+    const pts = [[0, yO, zET], [L, yO, zET], [L, yI, zT], [0, yI, zT]].map(proj);
+    faces.push({ pts, depth: pts.reduce((a, p) => a + p[2], 0) / 4, fill: 'rgba(251, 191, 36, 0.18)', stroke: 'rgba(251, 191, 36, 0.55)' });
+  }
+
+  faces.sort((a, b) => b.depth - a.depth);
+  for (const f of faces) {
+    ctx.beginPath();
+    f.pts.forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+    ctx.closePath();
+    ctx.fillStyle = f.fill;
+    ctx.fill();
+    ctx.strokeStyle = f.stroke;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  // Draw 3D parabolic prestressing tendons (from Sheet 2 relation!)
+  if (xray3D && m.tendons) {
+    for (const td of m.tendons) {
+      const is2nd = td.tendonId.includes('2차');
+      ctx.strokeStyle = is2nd ? '#f43f5e' : '#facc15';
+      ctx.lineWidth = is2nd ? 1.5 : 1.3;
+      ctx.beginPath();
+      td.points.map(proj).forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+      ctx.stroke();
+    }
+  }
+
+  // HUD Legend
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.fillRect(12, 12, 290, 58);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 10px Malgun Gothic';
+  ctx.fillText(`호정교 3D 연관통합모델 (전장 ${(m.spanLength/1000).toFixed(1)}m × 폭 ${(m.totalWidth/1000).toFixed(1)}m)`, 20, 29);
+  ctx.font = '9px Malgun Gothic';
+  ctx.fillStyle = '#facc15';
+  ctx.fillText(`■ 1차 강연선(①~④)  ■ 2차 강연선(⑤~⑥)  ■ 바닥판 ${m.slabThickness}mm`, 20, 46);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(`우측에서 복부폭·바닥판두께·방호벽 수정 시 3D 형상 실시간 반영`, 20, 61);
+}
+
+// ================= PDF 업로드 (20매 이하 제한) =================
+function countPdfPagesInBuffer(arrayBuf) {
+  const bytes = new Uint8Array(arrayBuf);
+  let str = '';
+  const chunk = 32768;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    str += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + chunk)));
+  }
+  const matches = str.match(/\/Type\s*\/Page\b(?!s)/g);
+  return matches && matches.length > 0 ? matches.length : 1;
+}
+
+async function handlePdfFiles(fileList) {
+  if (!fileList || fileList.length === 0) return;
+  const files = Array.from(fileList);
+
+  try {
+    const fd = new FormData();
+    let clientPageTotal = 0;
+    const infos = [];
+    for (const f of files) {
+      const ab = await f.arrayBuffer();
+      const pages = countPdfPagesInBuffer(ab);
+      infos.push({ file: f, pages });
+      clientPageTotal += pages;
+    }
+    if (clientPageTotal > MAX_SHEETS) {
+      showBanner(`입력 도면은 최대 ${MAX_SHEETS}매 이하만 허용됩니다. (총 ${clientPageTotal}매 중 앞쪽 ${MAX_SHEETS}매만 적재)`, 'warn');
+    }
+    let remain = MAX_SHEETS;
+    for (const info of infos) {
+      if (remain <= 0) break;
+      remain -= Math.min(remain, info.pages);
+      fd.append('pdfs', info.file, info.file.name);
+    }
+
+    const resp = await fetch('/api/upload-pdfs', { method: 'POST', body: fd });
+    if (resp.ok) {
+      const data = await resp.json();
+      sheets = data.sheets;
+      currentSheetId = sheets[0]?.id || null;
+      selectedItemId = sheets[0]?.items[0]?.id || null;
+      leftViewMode = 'OVERLAY';
+      updateLeftViewButtonText();
+      if (data.truncatedWarning) showBanner(data.truncatedWarning, 'warn');
+      else showBanner(`PDF 도면 ${sheets.length}매(≤20매) 적재 및 연관관계 초기 학습이 완료되었습니다.`, 'info');
+      fetchInitialRelationsAnd3D();
+      renderAll();
+      return;
+    }
+  } catch (_) {}
+
+  // 정적 사이트(GitHub Pages) 모드: 브라우저 내 PDF.js로 최대 20매 고해상도 직접 렌더링 (서버 전송 없음)
+  showBanner('브라우저 내에서 PDF 도면을 고해상도로 렌더링 중입니다 (최대 20매 이하)...', 'info');
+  let pdfjsLib = null;
+  try {
+    pdfjsLib = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs';
+  } catch (_) {}
+
+  const staticSheets = [];
+  let totalPagesSeen = 0;
+  for (const f of files) {
+    const ab = await f.arrayBuffer();
+    if (pdfjsLib) {
+      const doc = await pdfjsLib.getDocument({ data: ab }).promise;
+      totalPagesSeen += doc.numPages;
+      for (let p = 1; p <= doc.numPages; p++) {
+        if (staticSheets.length >= MAX_SHEETS) continue;
+        const page = await doc.getPage(p);
+        const vp = page.getViewport({ scale: 2.0 });
+        const cv = document.createElement('canvas');
+        cv.width = vp.width; cv.height = vp.height;
+        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+        const sIdx = staticSheets.length + 1;
+        staticSheets.push({
+          id: `pdfjs_${Date.now()}_${sIdx}`,
+          index: sIdx,
+          name: f.name + (doc.numPages > 1 ? ` (${p}쪽)` : ''),
+          pageLabel: `${p}/${doc.numPages}쪽`,
+          imgSrc: cv.toDataURL('image/png'),
+          items: [{
+            id: `U${sIdx}-Q1`, qCode: 'Q1', priority: 1, category: '사전 검수',
+            location: `${f.name} (${p}쪽) 주요 치수·선종 확인`,
+            reason: '[➕ 영역추가]로 의심 선·숫자를 드래그 지정해 회색 수정제안을 고르고 이유를 기록하세요.',
+            box: [0.12, 0.14, 0.34, 0.25], cropSrc: '', status: 'ASK',
+            selectedIdx: 0, customValue: '', finalValue: '', userReason: '',
+            proposals: [
+              { label: '[수정제안 1 · 추천] 원문 치수 및 선종 확인 후 확정', value: 'CONFIRMED', hold: false, defaultReason: '원본 확대 육안 확인 완료' },
+              { label: '[수정제안 2] 판독 불분명 — CHECK_HOLD 구름마크 보류', value: 'HOLD', hold: true, defaultReason: '선/숫자 불분명으로 기술사 확인 보류' },
+              { label: '[직접 입력] 수치 또는 선종 직접 입력...', value: '__CUSTOM__', hold: false, defaultReason: '' }
+            ]
+          }]
+        });
+      }
+    }
+  }
+  if (staticSheets.length > 0) {
+    sheets = staticSheets;
+    currentSheetId = sheets[0].id;
+    selectedItemId = sheets[0].items[0].id;
+    buildClientStatic3DAndRelations(`PDF ${sheets.length}매 브라우저 렌더링`);
+    renderAll();
+    if (totalPagesSeen > MAX_SHEETS) showBanner(`총 ${totalPagesSeen}매 중 20매 이하 제한에 따라 앞쪽 20매만 적재했습니다.`, 'warn');
+    else showBanner(`PDF 도면 ${sheets.length}매(≤20매) 브라우저 렌더링이 완료되었습니다.`, 'info');
+  }
+}
+
+const stageEl = document.getElementById('canvasStage');
+stageEl.addEventListener('dragover', e => { e.preventDefault(); stageEl.classList.add('dragover'); });
+stageEl.addEventListener('dragleave', () => stageEl.classList.remove('dragover'));
+stageEl.addEventListener('drop', e => {
+  e.preventDefault();
+  stageEl.classList.remove('dragover');
+  if (e.dataTransfer?.files?.length) handlePdfFiles(e.dataTransfer.files);
+});
+
+// ================= 영역 직접 드래그 추가 =================
+function toggleAddBoxMode() {
+  addBoxMode = !addBoxMode;
+  document.getElementById('btnAddBox').classList.toggle('active', addBoxMode);
+  document.getElementById('drawingWrap').style.cursor = addBoxMode ? 'crosshair' : 'default';
+}
+
+(function initCanvasDragAdd() {
+  const wrap = document.getElementById('drawingWrap');
+  const dbox = document.getElementById('dragBox');
+  let startPt = null;
+
+  wrap.addEventListener('mousedown', e => {
+    if (!addBoxMode) return;
+    e.stopPropagation();
+    const rect = wrap.getBoundingClientRect();
+    startPt = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+    dbox.style.display = 'block';
+    dbox.style.left = (startPt.x * 100) + '%';
+    dbox.style.top = (startPt.y * 100) + '%';
+    dbox.style.width = '0%'; dbox.style.height = '0%';
+  });
+  window.addEventListener('mousemove', e => {
+    if (!startPt) return;
+    const rect = wrap.getBoundingClientRect();
+    const cx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const cy = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+    dbox.style.left = (Math.min(startPt.x, cx) * 100) + '%';
+    dbox.style.top = (Math.min(startPt.y, cy) * 100) + '%';
+    dbox.style.width = (Math.abs(cx - startPt.x) * 100) + '%';
+    dbox.style.height = (Math.abs(cy - startPt.y) * 100) + '%';
+  });
+  window.addEventListener('mouseup', e => {
+    if (!startPt) return;
+    const rect = wrap.getBoundingClientRect();
+    const cx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const cy = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+    const x0 = Math.min(startPt.x, cx), y0 = Math.min(startPt.y, cy);
+    const x1 = Math.max(startPt.x, cx), y1 = Math.max(startPt.y, cy);
+    startPt = null; dbox.style.display = 'none';
+    if (x1 - x0 < 0.012 || y1 - y0 < 0.012) return;
+    const sh = getCurrentSheet();
+    if (!sh) return;
+    const nextNum = sh.items.length + 1;
+    const newItem = {
+      id: `S${sh.index}-Q${nextNum}`, qCode: `Q${nextNum}`, priority: 1, category: '사용자 지정',
+      location: `지정 영역 (${Math.round(x0*100)}%, ${Math.round(y0*100)}%)`,
+      reason: '도면 위에서 직접 지정한 불분명 선·숫자 검수 항목',
+      box: [x0, y0, x1, y1], cropSrc: '', status: 'ASK',
+      selectedIdx: 0, customValue: '', finalValue: '', userReason: '',
+      proposals: [
+        { label: '[수정제안 1] 실선(CONTINUOUS) 연결로 보정', value: 'CONTINUOUS', hold: false, defaultReason: '끊긴 외곽선 실선 연결 보정' },
+        { label: '[수정제안 2] 은선(점선, HIDDEN)으로 보정', value: 'HIDDEN', hold: false, defaultReason: '내부 은선(점선) 지정' },
+        { label: '[수정제안 3] 판독 불가 — CHECK_HOLD 구름마크 보류', value: 'HOLD', hold: true, defaultReason: '원본 판독 불분명으로 보류' },
+        { label: '[직접 입력] 수치/문자 직접 지정...', value: '__CUSTOM__', hold: false, defaultReason: '' }
+      ]
+    };
+    sh.items.unshift(newItem);
+    selectedItemId = newItem.id;
+    toggleAddBoxMode();
+    renderAll();
+  });
+})();
+
+// ================= Pull-down 및 즉시 반영 저장 로직 =================
+function getCurrentSheet() {
+  return sheets.find(s => s.id === currentSheetId) || sheets[0] || null;
+}
+
+function toggleLogDrawer() {
+  const dr = document.getElementById('logDrawer');
+  const exp = dr.classList.toggle('expanded');
+  document.getElementById('drawerToggleTxt').textContent = exp ? '▼ 접기' : '▲ 펼치기';
+}
+
+function toggleSheetPulldown(ev) {
+  ev.stopPropagation();
+  document.querySelectorAll('.pulldown-wrap').forEach(el => el.classList.remove('open'));
+  document.getElementById('sheetPulldownWrap').classList.toggle('open');
+}
+
+function stepSheet(delta) {
+  if (!sheets.length) return;
+  const idx = sheets.findIndex(s => s.id === currentSheetId);
+  selectSheet(sheets[(idx + delta + sheets.length) % sheets.length].id);
+}
+
+function selectSheet(id) {
+  currentSheetId = id;
+  const sh = getCurrentSheet();
+  selectedItemId = sh?.items[0]?.id || null;
+  document.getElementById('sheetPulldownWrap').classList.remove('open');
+  renderAll();
+}
+
+function setFilter(f, btn) {
+  currentFilter = f;
+  document.querySelectorAll('.f-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderQuestionCards();
+}
+
+function selectItem(itemId) {
+  selectedItemId = itemId;
+  renderMarkersAndOverlay();
+  renderQuestionCards();
+  document.getElementById('card-' + itemId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function togglePulldown(itemId, ev) {
+  ev.stopPropagation();
+  document.getElementById('sheetPulldownWrap').classList.remove('open');
+  document.querySelectorAll('.pulldown-wrap').forEach(el => {
+    if (el.id !== 'pd-' + itemId) el.classList.remove('open');
+  });
+  document.getElementById('pd-' + itemId)?.classList.toggle('open');
+}
+
+document.addEventListener('click', () => {
+  document.getElementById('sheetPulldownWrap')?.classList.remove('open');
+  document.getElementById('fitPulldownWrap')?.classList.remove('open');
+  document.querySelectorAll('.pulldown-wrap').forEach(el => el.classList.remove('open'));
+});
+
+function pickProposal(sheetId, itemId, idx, ev) {
+  ev.stopPropagation();
+  const sh = sheets.find(s => s.id === sheetId);
+  const item = sh?.items.find(i => i.id === itemId);
+  if (!item) return;
+  item.selectedIdx = idx;
+  const chosen = item.proposals[idx];
+  const rInput = document.getElementById('reason-' + itemId);
+  if (rInput && !rInput.value.trim() && chosen.defaultReason) rInput.value = chosen.defaultReason;
+  item.userReason = rInput ? rInput.value : item.userReason;
+  document.getElementById('pd-' + itemId)?.classList.remove('open');
+  renderQuestionCards();
+  if (chosen.value === '__CUSTOM__') setTimeout(() => document.getElementById('custom-' + itemId)?.focus(), 30);
+}
+
+function appendReasonChip(itemId, chipText) {
+  const sh = getCurrentSheet();
+  const item = sh?.items.find(i => i.id === itemId);
+  const box = document.getElementById('reason-' + itemId);
+  if (!box || !item) return;
+  box.classList.remove('need-reason');
+  box.value = box.value.trim() ? (box.value.trim() + ' / ' + chipText) : chipText;
+  item.userReason = box.value;
+}
+
+// 핵심 요구사항: 우측 수정·확인 입력 직후 좌측 도면(오버레이 + 실제 CADCraft DWG/렌더링 + 3D) 즉시 갱신!
+async function commitItemDecision(sheetId, itemId, forceHold = false) {
+  const sh = sheets.find(s => s.id === sheetId);
+  const item = sh?.items.find(i => i.id === itemId);
+  if (!item) return;
+
+  const rBox = document.getElementById('reason-' + itemId);
+  const cBox = document.getElementById('custom-' + itemId);
+  if (cBox) item.customValue = cBox.value.trim();
+  const reasonVal = (rBox ? rBox.value : item.userReason).trim();
+
+  if (!reasonVal) {
+    rBox?.classList.add('need-reason');
+    rBox?.focus();
+    showBanner(`${item.qCode} 항목의 '수정/확인 이유 기록'을 입력하거나 사유 칩을 선택해 주세요.`, 'warn');
+    return;
+  }
+
+  const prop = item.proposals[item.selectedIdx] || item.proposals[0];
+  let resolvedVal = prop.value === '__CUSTOM__' ? (item.customValue || '직접지정') : prop.value;
+  if (resolvedVal === 'm2' || resolvedVal === 'M2') resolvedVal = 'm²';
+
+  const isHold = forceHold || Boolean(prop.hold);
+  item.userReason = reasonVal;
+  item.finalValue = resolvedVal;
+  item.status = isHold ? 'HOLD' : 'OK';
+  selectedItemId = item.id;
+
+  const now = new Date();
+  auditLogs.unshift({
+    time: now.toTimeString().slice(0, 8),
+    isoTime: now.toISOString(),
+    sheetId: sh.id, sheetIndex: sh.index, sheetName: sh.name,
+    itemId: item.id, qCode: item.qCode, location: item.location,
+    proposalLabel: prop.label, finalValue: resolvedVal, reason: reasonVal, status: item.status
+  });
+
+  // 1단계(0ms): 좌측 도면 위 해당 좌표에 즉시 수정 배지·선종·구름마크 패치 렌더링!
+  renderAll();
+
+  // 2단계(백그라운드 자동): 즉시 CADCraft 엔진으로 DWG·PDF·실시간 도면 이미지와 연관관계·3D 모델 자동 갱신!
+  await syncToCadcraft(`#${sh.index} ${item.qCode} → ${resolvedVal} (${item.status})`, sh.index === 1);
+}
+
+function renderSheetPulldown() {
+  document.getElementById('quotaPill').innerHTML = `도면: <strong>${sheets.length} / ${MAX_SHEETS} 매</strong>`;
+  const sh = getCurrentSheet();
+  const lbl = document.getElementById('curSheetBtnLabel');
+  const menu = document.getElementById('sheetPulldownMenu');
+
+  if (!sh) {
+    lbl.textContent = '적재된 도면 없음';
+    menu.innerHTML = `<div class="sheet-pd-upload-row" onclick="document.getElementById('pdfInput').click()">📂 PDF 도면 선택 (≤20매)</div>`;
+    return;
+  }
+
+  const askCur = sh.items.filter(i => i.status === 'ASK').length;
+  const holdCur = sh.items.filter(i => i.status === 'HOLD').length;
+  const okCur = sh.items.filter(i => i.status === 'OK').length;
+  lbl.textContent = `[#${sh.index}/${sheets.length}] ${sh.name} (미결${askCur}·보류${holdCur}·확정${okCur})`;
+
+  let html = `<div class="sheet-pd-head"><span>적재 도면 (${sheets.length} / ${MAX_SHEETS}매 이하)</span><span>클릭하여 전환</span></div>`;
+  sheets.forEach(s => {
+    const a = s.items.filter(i => i.status === 'ASK').length;
+    const h = s.items.filter(i => i.status === 'HOLD').length;
+    const o = s.items.filter(i => i.status === 'OK').length;
+    html += `
+      <div class="sheet-pd-item ${s.id === currentSheetId ? 'active' : ''}" onclick="selectSheet('${s.id}')">
+        <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+          <strong style="color:var(--brand-accent);margin-right:4px;">#${s.index}</strong>${s.name}
+        </div>
+        <div style="display:flex;gap:3px;flex-shrink:0;">
+          <span class="pill-mini pm-ask">미결 ${a}</span>
+          <span class="pill-mini pm-hold">보류 ${h}</span>
+          <span class="pill-mini pm-ok">확정 ${o}</span>
+        </div>
+      </div>`;
+  });
+  html += `<div class="sheet-pd-upload-row" onclick="document.getElementById('pdfInput').click()">📂 새 PDF 도면 넣기 / 교체 (최대 20매 이하)</div>`;
+  menu.innerHTML = html;
+}
+
+function renderQuestionCards() {
+  const sh = getCurrentSheet();
+  const container = document.getElementById('questionCards');
+  container.innerHTML = '';
+  if (!sh) return;
+
+  const list = sh.items.filter(it => currentFilter === 'ALL' ? true : it.status === currentFilter);
+  if (list.length === 0) {
+    container.innerHTML = `<div style="padding:18px;text-align:center;color:var(--sub);">해당 상태의 항목이 없습니다.</div>`;
+    return;
+  }
+
+  list.forEach(it => {
+    const curProp = it.proposals[it.selectedIdx] || it.proposals[0];
+    const showCustom = curProp.value === '__CUSTOM__';
+    const stBadge = it.status === 'OK'
+      ? `<span class="pill-mini pm-ok">확정</span>`
+      : it.status === 'HOLD'
+        ? `<span class="pill-mini pm-hold">HOLD</span>`
+        : `<span class="pill-mini pm-ask">미결</span>`;
+
+    const optsHtml = it.proposals.map((p, idx) => `
+      <div class="pulldown-option ${idx === it.selectedIdx ? 'selected-opt' : ''}" onclick="pickProposal('${sh.id}','${it.id}',${idx},event)">
+        <span>${p.label}</span>
+        <span class="opt-tag">${p.hold ? '보류' : (idx === 0 ? '추천' : '대안')}</span>
+      </div>`).join('');
+
+    const chipsHtml = QUICK_REASONS.map(r =>
+      `<button type="button" class="r-chip" onclick="appendReasonChip('${it.id}','${r}')">+ ${r}</button>`
+    ).join('');
+
+    const savedHtml = it.status !== 'ASK'
+      ? `<div class="saved-summary ${it.status === 'HOLD' ? 'is-hold' : ''}">
+           <strong>좌측 도면 반영됨:</strong> ${it.finalValue} (${it.status === 'HOLD' ? 'CHECK_HOLD 구름마크' : '확정'}) · <strong>이유:</strong> ${it.userReason}
+         </div>`
+      : '';
+
+    const cropHtml = it.cropSrc
+      ? `<div class="crop-preview-row">
+           <div class="crop-thumb"><small>원본 의심부위 확대 (클릭 시 확대)</small><img src="${it.cropSrc}" onclick="zoomModal('${it.cropSrc}')"></div>
+         </div>`
+      : '';
+
+    const card = document.createElement('div');
+    card.className = 'q-card ' + (it.id === selectedItemId ? 'selected' : '');
+    card.id = 'card-' + it.id;
+    card.onclick = () => {
+      if (selectedItemId !== it.id) {
+        selectedItemId = it.id;
+        renderMarkersAndOverlay();
+        document.querySelectorAll('.q-card').forEach(c => c.classList.remove('selected'));
+        card.classList.add('selected');
+      }
+    };
+    card.innerHTML = `
+      <div class="qc-top">
+        <div class="qc-title">[${it.qCode}] ${it.location} <span style="font-size:8px;color:var(--sub);font-weight:600;">(${it.category})</span></div>
+        ${stBadge}
+      </div>
+      <div class="qc-reason">${it.reason}</div>
+      ${cropHtml}
+      <div class="field-label">
+        <span>수정제안 선택 (Pull-down)</span>
+        <span class="gray-hint-tag">회색 글자 = 수정제안</span>
+      </div>
+      <div class="pulldown-wrap" id="pd-${it.id}">
+        <button type="button" class="pulldown-trigger" onclick="togglePulldown('${it.id}', event)">
+          <span class="pt-text">${curProp.label}</span>
+          <span class="pulldown-caret">▼</span>
+        </button>
+        <div class="pulldown-menu">${optsHtml}</div>
+      </div>
+      <div class="direct-val-row" style="display:${showCustom ? 'flex' : 'none'}">
+        <input id="custom-${it.id}" class="direct-input" value="${it.customValue || ''}" placeholder="직접 수정값 입력 (예: 540, m², 은선)" oninput="syncCustomInput('${sh.id}','${it.id}',this.value)">
+      </div>
+      <div class="field-label"><span>수정 / 확인 이유 기록 (필수)</span></div>
+      <textarea id="reason-${it.id}" class="reason-box" placeholder="수정 또는 확인 이유를 기록하세요" oninput="syncReasonInput('${sh.id}','${it.id}',this.value)">${it.userReason || ''}</textarea>
+      <div class="reason-chips">${chipsHtml}</div>
+      <div class="card-actions">
+        <button type="button" class="btn-save-ok" onclick="commitItemDecision('${sh.id}','${it.id}', false)">✔ 수정·확인 저장 (즉시 도면반영)</button>
+        <button type="button" class="btn-save-hold" onclick="commitItemDecision('${sh.id}','${it.id}', true)">☁ 보류(HOLD)</button>
+      </div>
+      ${savedHtml}
+    `;
+    container.appendChild(card);
+  });
+}
+
+function syncCustomInput(sheetId, itemId, val) {
+  const it = sheets.find(s => s.id === sheetId)?.items.find(i => i.id === itemId);
+  if (it) it.customValue = val;
+}
+function syncReasonInput(sheetId, itemId, val) {
+  const it = sheets.find(s => s.id === sheetId)?.items.find(i => i.id === itemId);
+  if (it) it.userReason = val;
+}
+
+function renderAuditTable() {
+  document.getElementById('auditCount').textContent = String(auditLogs.length);
+  document.getElementById('latestLogHint').textContent = auditLogs.length
+    ? `최근: #${auditLogs[0].sheetIndex} ${auditLogs[0].qCode} → ${auditLogs[0].finalValue} (${auditLogs[0].reason})`
+    : '';
+  const tb = document.getElementById('auditTbody');
+  tb.innerHTML = '';
+  if (!auditLogs.length) {
+    tb.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--proposal-gray);padding:8px;">기록된 수정·확인 이력이 없습니다.</td></tr>`;
+    return;
+  }
+  auditLogs.forEach(log => {
+    const tr = document.createElement('tr');
+    tr.onclick = () => { currentSheetId = log.sheetId; selectedItemId = log.itemId; renderAll(); };
+    tr.innerHTML = `
+      <td>${log.time}</td>
+      <td>#${log.sheetIndex} (${log.qCode})</td>
+      <td><strong>${log.qCode}</strong></td>
+      <td><strong>${log.finalValue}</strong></td>
+      <td>${log.reason}</td>
+      <td><span class="pill-mini ${log.status === 'HOLD' ? 'pm-hold' : 'pm-ok'}">${log.status}</span></td>`;
+    tb.appendChild(tr);
+  });
+}
+
+function renderAll() {
+  renderSheetPulldown();
+  renderMarkersAndOverlay();
+  renderQuestionCards();
+  renderAuditTable();
+  renderRelationsPanel();
+  applyTrueZoom();
+}
+
+function downloadBlob(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
+function exportAuditMarkdown() {
+  const lines = [
+    '# SL 도면 판독기 — 도면 수정·확인 이유 기록서',
+    `- 작성일시: ${new Date().toLocaleString('ko-KR')}`,
+    `- 적재 도면 수: ${sheets.length}매 (≤20매) | 연관관계 학습: ${relationMemory?.learnedCount || 14}건`,
+    '',
+    '| 시각 | 도면(매) | 항목 | 확정·수정값 | 선택한 제안 | 수정 / 확인 이유 | 상태 |',
+    '|---|---|---|---|---|---|---|'
+  ];
+  auditLogs.forEach(l => {
+    lines.push(`| ${l.time} | #${l.sheetIndex} ${l.sheetName} | ${l.qCode} | ${l.finalValue} | ${l.proposalLabel} | ${l.reason.replace(/\|/g, '/')} | ${l.status} |`);
+  });
+  downloadBlob('SL_도면판독기_수정확인이력서.md', lines.join('\n'), 'text/markdown;charset=utf-8');
+}
+
+function exportAuditCsv() {
+  const rows = [['시각', '도면번호', '도면명', '항목ID', '위치', '확정수정값', '선택제안', '수정확인이유', '상태']];
+  auditLogs.forEach(l => rows.push([l.isoTime, l.sheetIndex, l.sheetName, l.qCode, l.location, l.finalValue, l.proposalLabel, l.reason, l.status]));
+  const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  downloadBlob('SL_도면판독기_수정확인이력.csv', csv, 'text/csv;charset=utf-8');
+}
+
+async function syncToCadcraft(triggerReason = '수동 동기화', autoSwitchToCadOnSheet1 = false) {
+  const payload = {
+    triggerReason,
+    updatedAt: new Date().toISOString(),
+    sheetCount: sheets.length,
+    sheets: sheets.map(s => ({
+      id: s.id, index: s.index, name: s.name,
+      items: s.items.map(i => ({
+        id: i.id, qCode: i.qCode, location: i.location,
+        status: i.status, finalValue: i.finalValue,
+        selectedProposal: i.proposals[i.selectedIdx]?.label,
+        userReason: i.userReason
+      }))
+    })),
+    auditLogs
+  };
+
+  try {
+    const resp = await fetch('/api/build-cadcraft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (resp.ok) {
+      const res = await resp.json();
+      latestCadPreviewUrl = res.cadPreviewUrl;
+      relationMemory = res.relations;
+      bridge3DData = res.bridge3D;
+      if (autoSwitchToCadOnSheet1) {
+        leftViewMode = 'CADCRAFT';
+        updateLeftViewButtonText();
+      }
+      renderMarkersAndOverlay();
+      renderRelationsPanel();
+      if (option3DOn) draw3DBridge();
+      showBanner(`좌측 CADCraft 도면 즉시 갱신 완료! (${triggerReason} → 객체 ${res.entityCount}개, HOLD ${res.remainingHoldCount}건, 연관학습 ${res.relations?.learnedCount || 15}건)`, 'info');
+      return;
+    }
+  } catch (_) {}
+}
+
+function loadHojeongSample() {
+  sheets = getHojeongSampleSheets();
+  currentSheetId = sheets[0].id;
+  selectedItemId = sheets[0].items[0].id;
+  renderAll();
+  fetchInitialRelationsAnd3D();
+}
+
+loadHojeongSample();
+</script>
+</body>
+</html>
